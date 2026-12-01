@@ -2,113 +2,110 @@
   <img src="./apps/web/public/brand/codexly-mark.svg" alt="Codexly" width="88" />
 </p>
 
-<h1 align="center">Codexly</h1>
+<h1 align="center">Codexly（v0.54.0 定制增强版）</h1>
 
-<p align="center">基于 ACP 的本地 AI 编程工作台，支持桌面、Web 和手机浏览器。</p>
+<p align="center">基于 <a href="https://github.com/BryanHoo/Codexly">BryanHoo/Codexly v0.54.0</a>（ACP v1 架构）的本地 AI 编程 Web 工作台与 Windows 便携增强版。</p>
 
 <p align="center">
-  <a href="https://github.com/BryanHoo/Codexly/releases">下载桌面版</a> ·
+  <a href="https://github.com/zhangshuaijie1/Codexly/releases">查看 Releases</a> ·
+  <a href="#定制增强功能">定制功能</a> ·
   <a href="#快速开始">快速开始</a> ·
   <a href="./docs/README.md">使用文档</a> ·
   <a href="./README.en.md">English</a>
 </p>
 
-Codexly 将 AI 对话、编程任务、项目文件、代码变更与 Git 操作集中在一个工作台。你可以在电脑上持续开发，也可以从同一可信局域网中的手机或平板查看进度、回答问题和继续任务。
+Codexly 将多引擎 AI 对话、编程任务、项目文件、代码变更与 Git 工作流集中在一个本地工作台。你可以在电脑浏览器中使用，也可以通过局域网在手机、平板浏览器查看进度、审批工具与继续任务。
 
-项目文件与 ACP 智能体在运行 Codexly 的电脑上处理；手机无需安装编程环境。使用模型时，相关请求与上下文仍会发送给你配置的模型服务。
+本项目在保留上游 `v0.54.0` 全新 **ACP v1 统一运行时** 的基础上，完整移植并强化了多项实用定制能力，同时提供内嵌 **Node 24 + npm** 的 Windows 绿色便携版一键打包方案。
 
 ![Codexly 工作台：项目列表、任务输入与项目文件面板](docs/images/codexly-preview.png)
 
-## 选择你的使用方式
+## 定制增强功能
 
-| 使用端 | 适合的场景                                                 | 开始方式                                                                                                                    |
-| ------ | ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| 桌面端 | 在本机长期开发，使用集成终端、全局快捷键与系统托盘         | [下载 macOS、Windows 或 Ubuntu 版](https://github.com/BryanHoo/Codexly/releases) · [安装指南](desktop/docs/installation.md) |
-| Web 端 | 在电脑浏览器中使用，或让一台电脑提供局域网工作台           | 安装 Node.js 24+ 后[启动 Web 服务](#web-端)                                                                                 |
-| 移动端 | 在手机、平板浏览器中跟进任务、审批工具操作、查看文件与变更 | 连接已开启局域网访问的 Web 服务，见[移动端连接](#移动端)                                                                    |
+在原版 Codexly `v0.54.0` 基础能力之外，本版本（`v0.54.0-custom`）重点新增与保留以下能力：
 
-桌面版支持 Windows 10/11 x64、Ubuntu 24.04+ x64、macOS 14.5+（Apple Silicon / Intel）。安装包内置共享 ACP 宿主，无需另装 Bun；各 ACP 智能体按需安装（npm 分发类型需本机已安装 Node.js / npm）。移动端使用适配小屏和触屏的 Web 界面，无需单独安装 App。
+| 模块                            | 说明                                                                                                                                                                                                      | 主要位置                                                                                                                                                                                                         |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **主模型规划 + 子模型执行**     | 支持在输入框一键开启「规划执行 / 协作复核」，独立选择子模型引擎、模型与思考深度；支持自动执行、验证、手动**停止**、超时看门狗止损与防全盘扫描约束                                                         | [`composer-collaboration-controls.tsx`](./apps/web/src/features/workbench/components/composer-collaboration-controls.tsx) · [`task-collaboration-runner.ts`](./packages/server/src/task-collaboration-runner.ts) |
+| **网页对话推送 + `@` 引用**     | 配套 Chrome / Edge 浏览器扩展，可将 **ChatGPT / Gemini / DeepSeek** 网页对话一键推送进 Codexly，并在输入框通过 `@` 检索引用上下文                                                                         | [`extension/`](./extension) · [`external-chat-routes.ts`](./packages/server/src/routes/external-chat-routes.ts)                                                                                                  |
+| **一体化扩展中心**              | 保留并适配的左侧栏「扩展中心」（按路由懒加载，守住首屏体积），统一管理 **Codex / Claude / Antigravity** 的 Skills 市场、已安装技能、官方插件与 MCP                                                        | [`skills-market/`](./apps/web/src/features/skills-market) · [`extension-center.tsx`](./packages/ui/src/core/extension-center.tsx)                                                                                |
+| **项目待办清单（Todo）**        | 支持按项目维护待办条目与附件，可在工作台直接查看、筛选并带入对话执行                                                                                                                                      | [`workbench-inspector.tsx`](./apps/web/src/features/workbench/components/workbench-inspector.tsx)                                                                                                                |
+| **Node 24 Windows 便携打包**    | 一键打包绿色目录与 `.zip`：内嵌完整 Node 24 + npm、前台/无黑框/停止脚本与 `extension/`；数据完全隔离至 `data/.codexly`，二次更新不覆盖用户数据                                                            | [`tools/pack-portable.mjs`](./tools/pack-portable.mjs)                                                                                                                                                           |
+| **多引擎与 Windows 兼容性加固** | 自动迁移 `v0.53` 旧版 `antigravity` 记录；过滤无法由 CLI 加载的 Antigravity 桌面端 URI 壳会话；修复便携 Node 下 ACP Agent 配置读取、Codex 模型列表空缓存卡死、Claude 原生网关误覆盖（`ECONNRESET`）等问题 | [`provider-acp`](./packages/provider-acp/src) · [`local-catalog-worker.js`](./packages/server/src/local-catalog-worker.js)                                                                                       |
 
-## 你可以用它做什么
+## 基础核心能力（基于 v0.54.0 ACP v1）
 
-- **通过 ACP 连接智能体**：统一基于 ACP v1 运行，内置精选添加目录（Codex、Claude、Google Antigravity、CodeFree O、OpenCode），并自动识别本机已安装的官方 ACP Registry 智能体。
-- **跟进执行过程**：实时查看回复、生成状态与输出速率、命令、工具调用、计划与文件变更，在输入框上方处理审批和交互提问；将后续消息加入持久队列，在右侧可收起检查栏的「上下文」中查看子代理详情与回合结果。
-- **分支与跨智能体接续**：从已完成的助手回复创建任务分支；在已完成回合的对话中切换其他已启用智能体，携带接续记录新建任务继续推进。
-- **整理输入与复用提示词**：输入非空正文后用 AI 优化草稿，在发送菜单保存项目待办或常用提示词；使用 `/` 或 `#` 插入常用提示词或触发智能体公布的原生命令，同机桌面、Web 与移动浏览器共用提示词。
-- **复用历史提问**：将用户消息编辑到当前输入框，修改后作为新消息发送，保留原历史。
-- **阅读长对话**：发送后定位到新问题，向上阅读时保留位置；可在设置中启用消息吸顶、目录锚点和右栏默认展开，预览正文来源引用，按需查看操作组与子代理详情。
-- **组织多项目任务与定时计划**：按项目或时间线浏览，置顶、归档或恢复对话，按日期清理归档任务，导出完整对话 JSON；从侧栏打开任务看板和 ACP 定时任务，支持编辑计划、预览周期、立即运行与查看执行历史。
-- **并行推进工作**：桌面应用和电脑浏览器支持最多四个任务分屏，可拖动交换位置，各自保留草稿与消息队列；移动端使用单任务视图。
-- **查看与修改项目文件**：在项目树中新建文件或文件夹，预览代码、Markdown、图片与 PDF，编辑支持的文本并手动保存，查找替换和处理磁盘冲突；拖动排序、固定或批量关闭文档标签，并与聊天对照；给对话附加文件或图片，用 `@` 引用项目文件；局域网设备可按提示下载无法预览的文件。
-- **完成 Git 工作流**：审阅差异与提交历史，管理分支和 worktree，选择文件提交、提交并推送，或独立推送已有提交；确认后可丢弃单个或批量所选文件的变更。
-- **配置智能体与偏好**：按 ACP 适配器返回的选项设置模型、思考强度与权限，默认配置与当前会话配置分别保存；查看已登录账号的剩余额度，在「设置 → 全局指令」同步原生全局指令文件，在「设置 → AI 生成」配置提交说明、标题与提示词优化。
+- **统一 ACP v1 多引擎接入**：支持 **Codex**、**Claude**、**Google Antigravity**（`agy acp`）、OpenCode、Gemini CLI 等官方/Registry ACP 智能体；默认配置与单会话配置独立保存。
+- **执行过程追踪与队列控制**：流式查看回复、思考、命令执行、工具调用、文件差异与子代理详情；支持持久任务队列、任务分支（Fork）以及跨智能体接续对话。
+- **工作台文件与 Git 工作流**：最多 4 窗格分屏，项目树文件新建/编辑/查找替换/对比，Markdown/图片/PDF 预览，`@` 引用项目文件；内建 Git Diff 审阅、分支与 worktree 管理、选择性提交与推送。
+- **任务看板、定时任务与局域网模式**：支持任务看板（Board）、ACP 定时计划任务，以及 `--lan` 局域网访问与访问口令保护。
 
-文件与图片可拖入目标任务分屏作为附件，各分屏独立接收；切换聊天与文档标签时保留阅读位置。桌面端另支持按需展示 Mermaid 图表与集成项目终端。
-
-两端统一通过共享 ACP 运行时执行，支持原会话历史恢复与从已完成回复创建任务分支。可用入口以当前实现的 ACP 能力及智能体返回选项为准；运行中引导仅在适配器显式声明扩展时启用，不再提供旧版扩展中心、网络代理配置、Skills 面板及其他旧引擎专属接口。详见[智能体能力边界](docs/agent-engines.md)。
-
-文件差异默认在流式回复中按文件独立展开，回合完成后收入执行过程；可在「设置 → 常规 → 编辑器 → 独立显示文件差异」关闭，恢复回合末尾的汇总入口。
-
-文件预览中的相对链接以当前文件所在目录为基准打开，便于连续阅读项目文档。项目快捷打开和根目录菜单中的「打开远程仓库」可在浏览器访问对应仓库；没有可用远端时禁用。
+> 说明：本仓库主要聚焦 **Web 端与 Windows 便携化运行环境**；各模型的可用性、额度与权限以你本机或自定义网关配置为准。
 
 ## 快速开始
 
-**0.54.0 正式版**统一使用 ACP v1 连接智能体。升级后请检查原有定时任务的 ACP 配置。 [0.54.0 更新日志](https://github.com/BryanHoo/Codexly/releases/tag/v0.54.0)
+### 环境要求
 
-### 桌面端
+- **Node.js >= 24.0.0**
+- **pnpm >= 11.0.0**（从源码构建时需要）
+- 本机需按需登录/配置对应 CLI（例如 Codex CLI / Claude Code / `agy` CLI）。
 
-1. 从 [Releases](https://github.com/BryanHoo/Codexly/releases) 下载对应系统和架构的安装包。
-2. 在「设置 → ACP」从添加目录安装智能体（或选择已检测到的本机智能体），完成账号登录或自定义 API 连接后打开启用开关。
-3. 添加项目文件夹，新建任务并发送需求。
-
-Windows 便携版请完整解压 ZIP，保留程序、`acp-host.exe` 和 `runtime` 目录。各平台安装、更新与卸载步骤见[桌面安装指南](desktop/docs/installation.md)。
-
-### Web 端
-
-在安装了 **Node.js 24+** 的电脑上运行：
+### 1. 从源码构建并启动 Web 工作台
 
 ```bash
-npx --package @bryanhu/codexly@latest codexly start
+git clone https://github.com/zhangshuaijie1/Codexly.git
+cd Codexly
+pnpm install
+pnpm run build
+node ./dist/cli.js start --port 3220
 ```
 
-浏览器会自动打开。若未打开，请使用终端显示的地址，默认是 `http://127.0.0.1:3210`。保持终端运行，按 `Ctrl+C` 停止服务。首次使用时完成智能体连接，再添加项目。
+启动后浏览器会自动打开 `http://127.0.0.1:3220`（若需隔离数据目录，可设置环境变量 `CODEXLY_APP_DATA_DIR`）。
 
-经常使用时可全局安装：
+如需同一局域网下的手机或平板访问：
 
 ```bash
-npm install --global @bryanhu/codexly@latest
-codexly
+node ./dist/cli.js start --port 3220 --lan
 ```
 
-更多启动参数、后台自启动和更新方法见 [Web 使用指南](docs/web.md)。
+### 2. 一键生成 Windows 绿色便携版
 
-### 移动端
-
-在提供项目的电脑上启动局域网服务：
+完成 `pnpm run build` 后执行：
 
 ```bash
-npx --package @bryanhu/codexly@latest codexly start --lan
+node tools/pack-portable.mjs
 ```
 
-让手机或平板与电脑连接同一可信局域网，在浏览器中打开终端显示的局域网地址并输入访问密码。项目、Git 身份和智能体配置均来自这台电脑；使用期间电脑须保持开机、唤醒且服务运行。
+默认会在同级目录生成 `Codexly-v0.54.0-Portable` 与 `Codexly-v0.54.0-Portable.zip`（可通过 `--out <路径>` 指定输出目录，或传 `--no-zip` 跳过压缩）：
 
-局域网模式使用 HTTP，仅用于可信网络，不要直接暴露到公网。桌面应用本身不提供手机连接入口；需要移动访问时启动 Web 服务。详见[移动端与局域网访问](docs/web.md#移动端与局域网访问)。
+- 双击 **`启动 Codexly v0.54.bat`**：前台启动 Web 服务并打开 `http://127.0.0.1:3220`；
+- 双击 **`后台启动 Codexly v0.54 (无黑框).vbs`**：静默后台运行；
+- 双击 **`停止 Codexly v0.54.bat`**：仅停止当前便携目录下的服务进程；
+- 所有对话记录与 ACP 缓存隔离保存在便携目录内的 **`data/.codexly`**，重新运行打包脚本升级程序时会自动保留现有 `data/`。
 
-## 连接 ACP 智能体
+> **安全提示**：便携目录生成后若已运行过并包含 `data/`，切勿将整包直接上传至公开仓库或网盘分享，避免泄露本地对话与凭据。
 
-进入「设置 → ACP → 添加 Agent」安装 Codex、Claude、Google Antigravity、CodeFree O 或 OpenCode，也可启用自动发现的本机官方 ACP 智能体。认证方式、自定义 API 路由、模型和会话选项由所连智能体提供。桌面端使用本机环境，Web 与手机浏览器使用服务主机环境。[连接与能力参考](docs/agent-engines.md)
+### 3. 安装浏览器网页对话同步扩展
 
-## 文档与帮助
+1. 打开 Chrome 或 Edge 的扩展管理页（`chrome://extensions` / `edge://extensions`），开启**开发者模式**；
+2. 点击**加载已解压的扩展程序**，选择本仓库根目录的 [`extension/`](./extension) 文件夹；
+3. 打开 ChatGPT / Gemini / DeepSeek 网页，在扩展弹窗确认 Codexly 服务地址（默认 `http://127.0.0.1:3220`）并推送对话，随后即可在 Codexly 输入框中输入 `@` 引用已推送的网页对话。
 
-- [文档导航](docs/README.md)：按安装、日常使用、配置与排障查找说明。
-- [首次使用](docs/getting-started.md)：连接智能体并完成第一个任务。
-- [工作台使用](docs/usage.md)：对话、分屏、文件、Git、任务分支、接续与定时任务。
-- [常见问题](docs/faq.md)：数据保存、跨端使用、连接与更新。
-- 在「设置 → 关于」导出应用诊断 ZIP。[诊断指南](desktop/docs/diagnostics.md)
-- [更新日志](CHANGELOG.md) · [问题反馈](https://github.com/BryanHoo/Codexly/issues) · [安全策略](SECURITY.md)
-- [参与贡献](CONTRIBUTING.md)：源码开发、验证与发布入口。
+## 常用开发与校验命令
 
-感谢 [LinuxDO](https://linux.do/) 社区的支持。
+```bash
+pnpm run typecheck          # 全仓 TypeScript 类型检查
+pnpm run lint               # oxlint 静态检查
+pnpm run lint:architecture  # 依赖边界与弹窗规范检查
+pnpm run test               # 运行 Vitest 单元测试
+pnpm run bundle:check       # Web 产物体积预算校验
+```
+
+## 文档与致谢
+
+- 上游原版项目：[BryanHoo/Codexly](https://github.com/BryanHoo/Codexly)
+- 原生文档导航：[docs/README.md](./docs/README.md) · [首次使用](./docs/getting-started.md) · [工作台使用](./docs/usage.md) · [Web 使用指南](./docs/web.md) · [常见问题](./docs/faq.md)
+- [更新日志](./CHANGELOG.md) · [安全策略](./SECURITY.md) · [参与贡献](./CONTRIBUTING.md)
 
 ## 许可证
 

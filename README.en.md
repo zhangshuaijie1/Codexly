@@ -2,114 +2,101 @@
   <img src="./apps/web/public/brand/codexly-mark.svg" alt="Codexly" width="88" />
 </p>
 
-<h1 align="center">Codexly</h1>
+<h1 align="center">Codexly (v0.54.0 Custom Edition)</h1>
 
-<p align="center">A local AI coding workspace powered by ACP, across desktop, Web, and mobile browsers.</p>
+<p align="center">A local AI coding Web workspace and Windows portable build based on <a href="https://github.com/BryanHoo/Codexly">BryanHoo/Codexly v0.54.0</a> (ACP v1).</p>
 
 <p align="center">
-  <a href="https://github.com/BryanHoo/Codexly/releases">Download desktop</a> ·
-  <a href="#quick-start">Quick start</a> ·
+  <a href="https://github.com/zhangshuaijie1/Codexly/releases">Releases</a> ·
+  <a href="#custom-enhancements">Custom Enhancements</a> ·
+  <a href="#quick-start">Quick Start</a> ·
   <a href="./docs/README.md">Documentation</a> ·
   <a href="./README.md">简体中文</a>
 </p>
 
-Codexly brings AI conversations, coding tasks, project files, changes, and Git into one workspace. Work on your computer, or follow progress, answer questions, and continue tasks from a phone or tablet on the same trusted network.
+Codexly brings multi-agent AI conversations, coding tasks, project files, diffs, and Git workflows into one local Web workspace. Work from your desktop browser, or monitor progress, approve tools, and continue tasks from a phone or tablet on the same trusted LAN.
 
-Projects and ACP agent processes run on the computer hosting Codexly. Your phone needs no coding environment. Model requests and relevant context are still sent to the model service you configure.
+Built on top of upstream `v0.54.0`'s **ACP v1 unified runtime**, this fork preserves and enhances key custom workflows alongside an embedded **Node 24 + npm** Windows portable packager.
 
 ![Codexly workspace showing projects, the task composer, and project files](docs/images/codexly-preview.png)
 
-## Choose how to use it
+## Custom Enhancements
 
-| Client  | Best for                                                                                         | Get started                                                                                                                              |
-| ------- | ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| Desktop | Daily local development with a project terminal, global shortcuts, and system tray               | [Download for macOS, Windows, or Ubuntu](https://github.com/BryanHoo/Codexly/releases) · [Installation](desktop/docs/installation.en.md) |
-| Web     | Working in a computer browser or hosting a workspace on your LAN                                 | Install Node.js 24+ and [start the Web server](#web)                                                                                     |
-| Mobile  | Following tasks, approving tools, and reviewing files and changes from a phone or tablet browser | Connect to a Web server with LAN access enabled; see [Mobile](#mobile)                                                                   |
+Beyond upstream `v0.54.0`, `v0.54.0-custom` adds and hardens the following capabilities:
 
-Desktop supports Windows 10/11 x64, Ubuntu 24.04+ x64, and macOS 14.5+ on Apple Silicon or Intel. Packages include the shared ACP host so Bun is not required; ACP agents are installed on demand (npm-distributed agents require Node.js / npm on the host). Mobile uses a touch-friendly Web interface and requires no separate app.
+| Feature                                | Description                                                                                                                                                                                                                                                                                                                              | Key Files                                                                                                                                                                                                        |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Orchestrator + Sub-agent Execution** | Toggle Orchestrator / Review collaboration directly from the composer with independent engine, model, and reasoning selection, auto-execute/verify options, a Stop control, an idle watchdog, and anti-full-disk-scan prompt guards                                                                                                      | [`composer-collaboration-controls.tsx`](./apps/web/src/features/workbench/components/composer-collaboration-controls.tsx) · [`task-collaboration-runner.ts`](./packages/server/src/task-collaboration-runner.ts) |
+| **Web Chat Push + `@` Mentions**       | Companion Chrome / Edge extension to push **ChatGPT / Gemini / DeepSeek** conversations into Codexly and reference them via `@` in the composer                                                                                                                                                                                          | [`extension/`](./extension) · [`external-chat-routes.ts`](./packages/server/src/routes/external-chat-routes.ts)                                                                                                  |
+| **Integrated Extension Center**        | Restored lazy-loaded Extension Center in the sidebar (keeping initial Web bundle budgets intact) to manage Skills, official plugins, and MCP across **Codex / Claude / Antigravity**                                                                                                                                                     | [`skills-market/`](./apps/web/src/features/skills-market) · [`extension-center.tsx`](./packages/ui/src/core/extension-center.tsx)                                                                                |
+| **Project Todo Checklist**             | Manage per-project todo items and attachments in the inspector and bring them directly into tasks                                                                                                                                                                                                                                        | [`workbench-inspector.tsx`](./apps/web/src/features/workbench/components/workbench-inspector.tsx)                                                                                                                |
+| **Node 24 Windows Portable Packager**  | Packages a self-contained portable directory and `.zip` with embedded Node 24 + npm, start/silent/stop launchers, and `extension/`; runtime data stays isolated under `data/.codexly` and is preserved across rebuilds                                                                                                                   | [`tools/pack-portable.mjs`](./tools/pack-portable.mjs)                                                                                                                                                           |
+| **Multi-Engine & Windows Hardening**   | Auto-migrates legacy `v0.53` `antigravity` tasks, filters unloadable Antigravity desktop URI sessions, fixes portable Node/npm discovery for local ACP adapters, fixes empty Codex model cache fallback & detached `client.previewAcpConfig` binding, and prevents redundant Claude `providers/set` overrides from injecting `acp-proxy` | [`provider-acp`](./packages/provider-acp/src) · [`local-catalog-worker.js`](./packages/server/src/local-catalog-worker.js)                                                                                       |
 
-## What you can do
+## Core Capabilities (from v0.54.0 ACP v1)
 
-- **Connect ACP agents**: runs exclusively on ACP v1 with a curated quick-add catalog (Codex, Claude, Google Antigravity, CodeFree O, OpenCode) plus automatic discovery of locally installed official ACP Registry agents.
-- **Follow execution**: see streaming replies, generation status and output rate, commands, tools, plans, and file changes. Respond to approvals and interactive questions above the composer, queue follow-up messages persistently, and inspect subagent output and turn results in the collapsible right inspector rail.
-- **Fork and continue across agents**: fork a new task branch from any completed assistant reply, or switch to another enabled ACP agent after a completed turn to create a continuation task with curated conversation history.
-- **Refine and reuse prompts**: optimize a nonempty text draft with AI, save project todos or saved prompts from the Send menu, and trigger saved prompts (`/` or `#`) or agent-published native slash commands. Saved prompts are shared across desktop, Web, and mobile browsers on the same host.
-- **Reuse earlier questions**: edit a user message into the current composer and send it as a new message without altering earlier history.
-- **Read long conversations**: sending focuses the new question, scrolling preserves your reading position, and optional sticky messages, navigation anchors, and default-open inspector preferences help you revisit content. Preview cited sources and open operation or subagent details on demand.
-- **Organize projects, tasks, and schedules**: browse by project or timeline, pin, archive, or restore conversations, clean up archived tasks by date, and export complete conversations as JSON. Open the task board and ACP scheduled tasks from the sidebar to edit plans, preview schedules, run immediately, and inspect run history.
-- **Work in parallel**: open up to four task panes in the desktop app or a computer browser, drag to swap their positions, and keep independent drafts and queues. Mobile uses a single-task view.
-- **Read and edit project files**: create files and folders in the project tree, browse code, Markdown, images, and PDFs, and edit supported text with manual saving, search and replace, and disk conflict comparison. Reorder, pin, or bulk-close document tabs and compare files with chat. Attach files and images or reference project files with `@`. LAN devices can download files that cannot be previewed through an explicit prompt.
-- **Complete Git work**: review diffs and history, manage branches and worktrees, commit selected files, commit and push, or push existing commits. Discard changes to one file or a selected batch after confirmation.
-- **Configure agents and preferences**: use the model, reasoning, and permission options returned by the ACP adapter, with defaults and per-session settings stored separately. Check account quota for signed-in agents, sync native global instruction files in **Settings → Global instructions**, and configure auxiliary generation in **Settings → AI generation**.
+- **Unified ACP v1 agents**: connect **Codex**, **Claude**, **Google Antigravity** (`agy acp`), OpenCode, Gemini CLI, and local ACP Registry agents with separate default and per-session settings.
+- **Live execution & queueing**: stream replies, thinking, commands, tool calls, diffs, and subagent details; queue follow-ups persistently, fork from completed turns, or continue a conversation with another agent.
+- **Workspace files & Git**: up to 4 split panes, project file tree editing/search/diff, `@` file mentions, Git diff review, branches, worktrees, and selective commit/push.
+- **Task board, schedules & LAN access**: Kanban board, ACP scheduled tasks, and `--lan` mobile browser access with passphrase protection.
 
-Drop files and images onto a task pane to attach them to that pane independently. Switching between chat and document tabs preserves reading positions. Desktop also renders Mermaid diagrams on demand and provides an integrated project terminal.
+## Quick Start
 
-Web and desktop execute through the shared ACP runtime, supporting native session restoration and task forking from completed replies. Available actions follow the implemented ACP capabilities and agent-published options; live steering is only enabled when an adapter advertises an explicit extension. Legacy Extension Center, network proxy settings, Skills pickers, and engine-specific legacy actions are no longer provided. See [capability boundaries](docs/agent-engines.md).
+### Prerequisites
 
-File diffs expand as individual cards during streaming and move into execution history when the turn ends. Disable **Settings → General → Editor → Show file diffs separately** to restore the end-of-turn summary.
+- **Node.js >= 24.0.0**
+- **pnpm >= 11.0.0** (for building from source)
+- Local CLI authentication for the agents you use (Codex CLI / Claude Code / `agy` CLI).
 
-Relative links in file previews open from the current file's directory, making project documents easier to follow. Choose **Open remote repository** from the project quick-open or root directory menu to visit its repository in a browser; the action is disabled when no browsable remote is available.
-
-## Quick start
-
-**0.54.0** connects to agents through ACP v1. After upgrading, review the ACP configuration for existing scheduled tasks. [0.54.0 release notes](https://github.com/BryanHoo/Codexly/releases/tag/v0.54.0)
-
-### Desktop
-
-1. Download the package for your system and architecture from [Releases](https://github.com/BryanHoo/Codexly/releases).
-2. In **Settings → ACP**, install an agent from the catalog (or select a locally detected agent), sign in or connect a custom API, and turn it on.
-3. Add a project folder, create a task, and send your request.
-
-For Windows portable builds, extract the entire ZIP and keep the executable, `acp-host.exe`, and `runtime` directory together. See [installation, updates, and uninstall](desktop/docs/installation.en.md).
-
-### Web
-
-On a computer with **Node.js 24+**, run:
+### 1. Build and Run from Source
 
 ```bash
-npx --package @bryanhu/codexly@latest codexly start
+git clone https://github.com/zhangshuaijie1/Codexly.git
+cd Codexly
+pnpm install
+pnpm run build
+node ./dist/cli.js start --port 3220
 ```
 
-The browser opens automatically. Otherwise, use the address printed in the terminal, normally `http://127.0.0.1:3210`. Keep the terminal running; press `Ctrl+C` to stop. Complete agent setup on first use, then add a project.
+Open `http://127.0.0.1:3220` in your browser (set `CODEXLY_APP_DATA_DIR` to isolate storage). Add `--lan` to expose the workbench on your trusted local network.
 
-For regular use, install globally:
+### 2. Build the Windows Portable Package
+
+After `pnpm run build`, run:
 
 ```bash
-npm install --global @bryanhu/codexly@latest
-codexly
+node tools/pack-portable.mjs
 ```
 
-See the [Web guide](docs/web.en.md) for options, background startup, and updates.
+This creates `Codexly-v0.54.0-Portable` and `Codexly-v0.54.0-Portable.zip` in the parent directory (supports `--out <dir>` and `--no-zip`), preserving any existing `data/` folder:
 
-### Mobile
+- `启动 Codexly v0.54.bat`: start Web server on port `3220` and open browser;
+- `后台启动 Codexly v0.54 (无黑框).vbs`: silent background launch;
+- `停止 Codexly v0.54.bat`: stop the portable server process.
 
-On the computer hosting your projects, run:
+> **Security note**: Do not upload a portable archive that already contains a live `data/.codexly` folder to a public repository or file share.
+
+### 3. Load the Web Chat Sync Browser Extension
+
+1. Open `chrome://extensions` or `edge://extensions` and enable **Developer mode**.
+2. Click **Load unpacked** and select [`extension/`](./extension).
+3. On ChatGPT / Gemini / DeepSeek pages, verify the Codexly URL (`http://127.0.0.1:3220` by default) in the popup, push the conversation, and type `@` inside Codexly to reference it.
+
+## Development & Verification
 
 ```bash
-npx --package @bryanhu/codexly@latest codexly start --lan
+pnpm run typecheck
+pnpm run lint
+pnpm run lint:architecture
+pnpm run test
+pnpm run bundle:check
 ```
 
-Connect your phone or tablet to the same trusted LAN. Open the printed LAN address in its browser and enter the access password. Files, Git credentials, and agent settings belong to the host computer, which must remain awake with the service running.
+## Documentation & Credits
 
-LAN mode uses HTTP: use it only on trusted networks and never expose it directly to the internet. The desktop app does not host mobile connections; start the Web server for mobile access. See [mobile and LAN access](docs/web.en.md#mobile-and-lan-access).
-
-## Connect an ACP agent
-
-Open **Settings → ACP → Add Agent** to install Codex, Claude, Google Antigravity, CodeFree O, or OpenCode, or enable an automatically discovered official ACP Registry agent. The connected agent provides authentication, custom API routing, models, and session options. Desktop uses the local environment; browsers use the Web host. [Agent connection reference (中文)](docs/agent-engines.md)
-
-## Documentation and help
-
-- [Documentation index](docs/README.md): installation, usage, configuration, and troubleshooting.
-- [First task](docs/getting-started.en.md): connect an agent and start working.
-- [Workspace guide](docs/usage.en.md): conversations, panes, files, Git, forking, continuation, and schedules.
-- [Web guide](docs/web.en.md): startup, mobile connections, and updates.
-- [FAQ (中文)](docs/faq.md): storage, cross-client use, connections, and updates.
-- Export an integrated diagnostic ZIP from **Settings → About** on every client. Review its contents before sharing; see the [diagnostic guide (中文)](desktop/docs/diagnostics.md).
-- [Changelog](CHANGELOG.md) · [Issues](https://github.com/BryanHoo/Codexly/issues) · [Security](SECURITY.md)
-- [Contributing](CONTRIBUTING.md): development, verification, and releases.
-
-Thanks to the [LinuxDO](https://linux.do/) community for their support.
+- Upstream project: [BryanHoo/Codexly](https://github.com/BryanHoo/Codexly)
+- Docs: [docs/README.md](./docs/README.md) · [Getting started](./docs/getting-started.en.md) · [Workspace guide](./docs/usage.en.md) · [Web guide](./docs/web.en.md)
+- [Changelog](./CHANGELOG.md) · [Security](./SECURITY.md) · [Contributing](./CONTRIBUTING.md)
 
 ## License
 
