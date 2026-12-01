@@ -108,6 +108,7 @@ export const conversation = {
     goalTokenBudget: "{{used}} / {{budget}} tokens",
     goalTokens: "{{used}} tokens used",
     history: "History",
+    reviews: "Collaboration",
     loading: "Loading...",
     mcpMore: "More MCP actions",
     mcpEmpty: "No MCP servers",

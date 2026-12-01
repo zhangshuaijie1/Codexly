@@ -20,10 +20,12 @@ export function SidebarPageToggleProvider({ children }: Readonly<{ children: Rea
 /** 两端的定时任务入口共用返回逻辑，记录完整来源地址以保留查询参数和锚点。 */
 export function useSidebarPageToggle({
   projectId,
+  page = "scheduled",
   location,
   navigate,
 }: Readonly<{
   projectId: string | undefined;
+  page?: "scheduled" | "extensions";
   location: Readonly<{ href: string; pathname: string }>;
   navigate: (href: string) => Promise<unknown>;
 }>) {
@@ -31,8 +33,11 @@ export function useSidebarPageToggle({
     projectId && projectId !== TEMPORARY_TASK_SCOPE_ID
       ? `/p/${encodeURIComponent(projectId)}`
       : "/temporary";
-  const target = `${base}/scheduled`;
-  const active = location.pathname === target;
+  const target = `${base}/${page}`;
+  const active =
+    page === "extensions"
+      ? location.pathname === target || location.pathname.startsWith(`${target}/`)
+      : location.pathname === target;
   const source = useContext(SidebarPageSourceContext);
   if (!source) throw new Error("Sidebar page links require SidebarPageToggleProvider");
   const onClick = (event: MouseEvent<HTMLAnchorElement>) => {

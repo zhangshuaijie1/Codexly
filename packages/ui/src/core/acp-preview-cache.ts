@@ -22,6 +22,7 @@ const queues = new WeakMap<
   QueryClient,
   {
     attempts: Map<AgentEngine, object>;
+    inFlight: Map<AgentEngine, Promise<void>>;
     tail: Promise<void> | undefined;
     load: Load;
   }
@@ -136,12 +137,12 @@ export function warmAcpPreviews(
   cache: QueryClient,
   engines: readonly AgentEngine[],
   load: Load,
-  timeoutMs = 8_000,
+  timeoutMs = 15_000,
   readCached?: Load,
 ): Promise<void> {
   let queue = queues.get(cache);
   if (!queue) {
-    queue = { attempts: new Map(), tail: undefined, load };
+    queue = { attempts: new Map(), inFlight: new Map(), tail: undefined, load };
     queues.set(cache, queue);
     cache.setQueryDefaults(queryKey, { gcTime: Infinity });
   }
@@ -203,9 +204,34 @@ export function warmAcpPreviews(
         // 登录失效等错误由实际发送报告，启动读取失败只影响该 Agent 的菜单。
       }
     };
-    current.tail = current.tail ? current.tail.then(job) : job();
+    const done = (current.tail ? current.tail.then(job) : job()).finally(() => {
+      if (current.inFlight.get(engine) === done) current.inFlight.delete(engine);
+    });
+    current.inFlight.set(engine, done);
+    current.tail = done;
   }
   return current.tail ?? Promise.resolve();
+}
+
+/** 模型列表为空时按需补拉一次启动配置；已有在途预热时直接复用，不重复启动进程。 */
+export function ensureAcpPreview(
+  cache: QueryClient | undefined,
+  engine: AgentEngine,
+): Promise<void> | undefined {
+  if (!cache) return undefined;
+  if (readCachedAcpPreview(cache, engine)?.configOptions.length) return undefined;
+  const queue = queues.get(cache);
+  if (!queue) return undefined;
+  const active = queue.inFlight.get(engine);
+  if (active) return active;
+  queue.attempts.delete(engine);
+  void warmAcpPreviews(cache, [engine], queue.load);
+  return queue.inFlight.get(engine);
+}
+
+export function useEnsureAcpPreview() {
+  const cache = useContext(QueryClientContext);
+  return useCallback((engine: AgentEngine) => ensureAcpPreview(cache, engine), [cache]);
 }
 
 /** 保存设置或重新登录后只刷新受影响的 Agent，草稿切换本身不会访问宿主。 */

@@ -2,6 +2,7 @@ import { QueryClient } from "@tanstack/react-query";
 import type { AcpConfigOption, AcpConfigPreview, AgentEngine } from "@codexly/protocol";
 import { expect, it, vi } from "vitest";
 import {
+  ensureAcpPreview,
   modelScopedAcpOptions,
   readCachedAcpPreview,
   rememberAcpModelOptions,
@@ -121,6 +122,47 @@ it("修改默认配置后直接更新选项，迟到的启动读取不能覆盖�
     await warmAcpPreviews(cache, ["codex"], load);
     expect(readCachedAcpPreview(cache, "codex")?.values).toEqual({ allow: false });
     expect(load).toHaveBeenCalledTimes(1);
+  } finally {
+    cache.clear();
+  }
+});
+
+it("空配置缓存支持按需补拉，并复用在途请求避免重复启动", async () => {
+  const cache = new QueryClient();
+  const model: AcpConfigOption = {
+    id: "model",
+    name: "Model",
+    type: "select",
+    category: "model",
+    currentValue: "gpt-6.2-astra",
+    options: [{ value: "gpt-6.2-astra", name: "6.2 Astra" }],
+  };
+  const emptyPreview: AcpConfigPreview = { configOptions: [], values: {} };
+  const populatedPreview: AcpConfigPreview = {
+    configOptions: [model],
+    values: { model: "gpt-6.2-astra" },
+  };
+  const retry = Promise.withResolvers<AcpConfigPreview>();
+  let calls = 0;
+  const load = vi.fn(() => {
+    calls += 1;
+    return calls === 1 ? Promise.resolve(emptyPreview) : retry.promise;
+  });
+  try {
+    await warmAcpPreviews(cache, ["codex"], load);
+    expect(readCachedAcpPreview(cache, "codex")).toEqual(emptyPreview);
+    const first = ensureAcpPreview(cache, "codex");
+    const second = ensureAcpPreview(cache, "codex");
+    expect(first).toBeDefined();
+    expect(second).toBe(first);
+    await vi.waitFor(() => {
+      expect(load).toHaveBeenCalledTimes(2);
+    });
+    retry.resolve(populatedPreview);
+    await first;
+    expect(readCachedAcpPreview(cache, "codex")).toEqual(populatedPreview);
+    expect(ensureAcpPreview(cache, "codex")).toBeUndefined();
+    expect(load).toHaveBeenCalledTimes(2);
   } finally {
     cache.clear();
   }

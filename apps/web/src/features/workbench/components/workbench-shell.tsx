@@ -12,6 +12,7 @@ import {
 } from "@codexly/ui/core/split-workspace";
 import { TEMPORARY_TASK_SCOPE_ID } from "@codexly/protocol";
 import { useCallback, useContext, memo } from "react";
+import "../../../i18n/workbench-collaboration.js";
 import { useWorkbenchShellController } from "./workbench-shell-controller.js";
 import { WorkbenchShellLayout } from "./workbench-shell-layout.js";
 import { WorkbenchSettingsPage } from "./workbench-settings-page.js";
@@ -19,6 +20,7 @@ import { useWorkbenchShellRuntime, type WorkbenchShellProps } from "./workbench-
 
 function WorkbenchShellContent({
   board = false,
+  extensionSection,
   projectId,
   scheduled = false,
   taskId,
@@ -45,6 +47,7 @@ function WorkbenchShellContent({
       <AcpComposerSettingsContext value={openAcpSettings}>
         <WorkbenchShellLayout
           board={board}
+          {...(extensionSection === undefined ? {} : { extensionSection })}
           context={context}
           {...(workspaceOnly
             ? {
@@ -90,7 +93,7 @@ function WorkbenchShellContent({
 export function WorkbenchShell(props: WorkbenchShellProps) {
   const current =
     props.taskId === undefined
-      ? props.board || props.scheduled
+      ? props.board || props.scheduled || props.extensionSection
         ? undefined
         : { projectId: props.projectId, draftId: ROUTE_SPLIT_DRAFT_ID }
       : { projectId: props.projectId, taskId: props.taskId };

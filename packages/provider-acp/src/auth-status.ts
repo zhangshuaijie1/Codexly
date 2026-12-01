@@ -46,7 +46,7 @@ export class AcpAuthStatusTracker {
     this.#status = safe;
     this.#resolve?.();
   }
-  async read(supported: boolean, timeoutMs = 5500): Promise<AcpAuthStatus | undefined> {
+  async read(supported: boolean, timeoutMs = 12_000): Promise<AcpAuthStatus | undefined> {
     if (this.#status || !supported || this.#closed) return this.#status;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {

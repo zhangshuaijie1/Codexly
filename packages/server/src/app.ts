@@ -67,6 +67,11 @@ import { registerTurnRoutes } from "./routes/turn-routes.js";
 import { registerSubmissionRoutes } from "./routes/submission-routes.js";
 import { registerAsyncQuestionRoutes } from "./routes/async-question-routes.js";
 import { registerProjectTodoRoutes } from "./routes/project-todo-routes.js";
+import {
+  registerCustomServerFeatures,
+  resolveSkillMarketAssembly,
+} from "./app-custom-features.js";
+import type { TaskCollaborationService } from "./task-collaboration-service.js";
 import { createMemorySubmissionRepository } from "./task-submission-service.js";
 import { registerQueueRoutes } from "./routes/queue-routes.js";
 import { registerScheduledTaskRoutes } from "./routes/scheduled-task-routes.js";
@@ -172,6 +177,7 @@ export async function createCodexlyServer(
   const projectContexts = new Map<string, ProjectRuntimeContext>();
   const projectInitializations = new Map<string, Promise<ProjectRuntimeContext | undefined>>();
   const projectRuntimeLifecycleLock = new ProjectRuntimeLifecycleLock();
+  const collaborationRef: { current?: TaskCollaborationService | undefined } = {};
   const getProjectContext: ProjectContextResolver = async (projectId) => {
     const existing = projectContexts.get(projectId);
     if (existing !== undefined) {
@@ -207,7 +213,10 @@ export async function createCodexlyServer(
               "Failed to release turn attachments",
             );
           },
-          onTurnCompleted: (runtime) => taskQueue.startNext(runtime),
+          onTurnCompleted: async (runtime) => {
+            collaborationRef.current?.turnCompleted(runtime.projectId, runtime.taskId, runtime.turn);
+            await taskQueue.startNext(runtime);
+          },
           workbenchChanges,
           provider: resolved.provider,
           scope: resolved.scope,
@@ -357,10 +366,16 @@ export async function createCodexlyServer(
   const idempotencyCacheSize = options.idempotencyCacheSize ?? DEFAULT_IDEMPOTENCY_CACHE_SIZE;
   const idempotencyTtlMs = options.idempotencyTtlMs ?? DEFAULT_IDEMPOTENCY_TTL_MS;
   const idempotencyRunner = createIdempotencyRunner(idempotencyCacheSize, idempotencyTtlMs);
+  const { skillMarketService, disposeSkillMarket } = resolveSkillMarketAssembly(
+    options,
+    projectOpenService,
+  );
   const { accessService, websocketLifecycle } = await configureServerDelivery(app, {
     ...(options.access === undefined ? {} : { access: options.access }),
     ...(options.allowedHosts === undefined ? {} : { allowedHosts: options.allowedHosts }),
     releaseResources: async () => {
+      collaborationRef.current?.close();
+      await disposeSkillMarket();
       await scheduledTaskService.close();
       await projectRuntimeIdleReaper.close();
       await Promise.all(
@@ -377,6 +392,9 @@ export async function createCodexlyServer(
   const routeContext: ServerRouteContext = {
     websocketLifecycle,
     workbenchChanges,
+    get collaboration() {
+      return collaborationRef.current;
+    },
     ...(options.asyncQuestionRepository === undefined
       ? {}
       : { asyncQuestionRepository: options.asyncQuestionRepository }),
@@ -454,10 +472,7 @@ export async function createCodexlyServer(
     toGitCommitHttpError,
     toPendingRequestHttpError,
   };
-  await app.register(registerAccessRoutes, {
-    ...(options.access === undefined ? {} : { access: options.access }),
-    ...(accessService === undefined ? {} : { service: accessService }),
-  });
+  await app.register(registerAccessRoutes, { ...(options.access === undefined ? {} : { access: options.access }), ...(accessService === undefined ? {} : { service: accessService }) });
   registerDiagnosticRoutes(app, diagnosticLogs);
   registerDiagnosticArchiveRoutes(app);
   await app.register(registerRuntimeRoutes, routeContext);
@@ -472,6 +487,7 @@ export async function createCodexlyServer(
   await app.register(registerSearchRoutes, routeContext);
   await app.register(registerTurnRoutes, routeContext);
   await app.register(registerSubmissionRoutes, routeContext);
+  collaborationRef.current = await registerCustomServerFeatures({ app, options, routeContext, skillMarketService, runIdempotent: idempotencyRunner.run });
   await app.register(registerAsyncQuestionRoutes, routeContext);
   await app.register(registerProjectTodoRoutes, routeContext);
   registerWorkbenchEvents(app, routeContext);

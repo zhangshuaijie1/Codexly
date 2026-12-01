@@ -13,7 +13,7 @@ import {
 } from "../../../shared/components/core/tooltip.js";
 
 export type WorkbenchInspectorTab =
-  "project" | "changes" | "context" | "history" | `document:${string}`;
+  "project" | "changes" | "context" | "reviews" | "history" | `document:${string}`;
 
 export function WorkbenchInspectorTabs({
   activeTab,

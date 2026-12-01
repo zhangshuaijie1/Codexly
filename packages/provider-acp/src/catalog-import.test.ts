@@ -224,3 +224,21 @@ it("运行时目录发现只启动指定引擎，预先取消不启动任何 age
     await rm(root, { recursive: true, force: true });
   }
 });
+
+it("导入 acp-antigravity-acp 时跳过桌面端编码盘符路径，保留真实盘符会话", async () => {
+  const f = await fixture();
+  f.list.mockReturnValueOnce({
+    sessions: [
+      { sessionId: "desk-1", cwd: "/d%3A/windey/%E6%96%87%E4%BB%B6", title: "桌面端会话" },
+      { sessionId: "cli-upper", cwd: "/C:/Users/17739", title: "CLI 大写盘符" },
+      { sessionId: "cli-lower", cwd: "/d:/Code/antigravity", title: "CLI 小写盘符" },
+    ],
+  });
+  try {
+    await importAcpCatalog("acp-antigravity-acp", f.connection, f.store);
+    const imported = [...f.tasks.values()].filter((t) => t.provider === "acp-antigravity-acp");
+    expect(imported.map((t) => t.sessionId)).toEqual(["cli-upper", "cli-lower"]);
+  } finally {
+    f.close();
+  }
+});

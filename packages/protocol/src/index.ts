@@ -469,4 +469,8 @@ export * from "./task-activity.js";
 export { AgentThreadMemorySchema, type AgentThreadMemory } from "./thread-memory.js";
 export * from "./saved-prompts.js";
 export * from "./prompt-optimization.js";
+export * from "./external-chats.js";
+export * from "./task-collaboration.js";
+export * from "./skill-market.js";
+export * from "./claude-extensions.js";
 export * from "./acp.js";

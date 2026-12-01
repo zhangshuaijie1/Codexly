@@ -29,6 +29,26 @@ function isInternalTemporaryProjectPath(pathname: string): boolean {
   }
 }
 
+function isExtensionOrigin(origin: string | undefined): boolean {
+  if (origin === undefined) {
+    return false;
+  }
+  try {
+    const protocol = new URL(origin).protocol;
+    return (
+      protocol === "chrome-extension:" ||
+      protocol === "moz-extension:" ||
+      protocol === "extension:"
+    );
+  } catch {
+    return false;
+  }
+}
+
+function isExternalChatPath(pathname: string): boolean {
+  return pathname === "/v1/external-chats" || pathname.startsWith("/v1/external-chats/");
+}
+
 function parseRequestHost(host: string | undefined): URL | undefined {
   if (host === undefined) {
     return undefined;
@@ -154,12 +174,17 @@ export async function configureServerDelivery(
         .send({ code: "ACCESS_DENIED", message: "Access denied", retryable: false });
     }
 
+    const extensionExternalChatAllowed =
+      options.access === undefined &&
+      isExternalChatPath(pathname) &&
+      isExtensionOrigin(request.headers.origin);
+
     // Cookie 写请求必须携带 Origin；本地浏览器写请求只要携带 Origin 也必须验证，
-    // 同时保留无 Origin 的受控 CLI/API 客户端调用能力。
+    // 同时保留无 Origin 的受控 CLI/API 客户端调用能力，以及本地模式下浏览器扩展写入外部方案库的权限。
     const browserWrite =
       !["GET", "HEAD", "OPTIONS"].includes(request.method) &&
       (sessionId !== undefined || request.headers.origin !== undefined);
-    if (websocket || browserWrite) {
+    if (websocket || (browserWrite && !extensionExternalChatAllowed)) {
       const origin = request.headers.origin;
       try {
         const parsedOrigin = origin === undefined ? undefined : new URL(origin);
@@ -203,6 +228,19 @@ export async function configureServerDelivery(
     } else if (reply.statusCode >= 400) {
       // 缺失的旧版本资源不能被浏览器或代理缓存成永久错误。
       reply.header("Cache-Control", "no-store");
+    }
+    const pathname = request.url.split("?", 1)[0] ?? request.url;
+    const requestOrigin = request.headers.origin;
+    if (
+      options.access === undefined &&
+      isExternalChatPath(pathname) &&
+      requestOrigin !== undefined &&
+      isExtensionOrigin(requestOrigin)
+    ) {
+      reply.header("Access-Control-Allow-Origin", requestOrigin);
+      reply.header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
+      reply.header("Access-Control-Allow-Headers", "Content-Type");
+      reply.header("Vary", "Origin");
     }
     return payload;
   });

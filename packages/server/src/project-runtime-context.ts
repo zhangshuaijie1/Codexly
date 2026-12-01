@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import type { AgentProvider, AgentTaskScope } from "@codexly/core";
+import type { AgentTurn } from "@codexly/protocol";
 
 import { AgentEventStream, type AgentEventStreamOptions } from "./agent-event-stream.js";
 import type { AttachmentStore } from "./attachment-store.js";
@@ -23,6 +24,7 @@ export function createProjectRuntimeContext(
         projectId: string;
         provider: AgentProvider;
         taskId: string;
+        turn: AgentTurn;
       }>,
     ) => Promise<void>;
     scope: AgentTaskScope;
@@ -55,6 +57,7 @@ export function createProjectRuntimeContext(
             projectId: scope.id,
             provider,
             taskId: event.taskId,
+            turn: event.payload.turn,
           })
           .catch(onAttachmentReleaseError);
       }

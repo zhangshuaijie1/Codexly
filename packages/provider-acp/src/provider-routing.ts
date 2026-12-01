@@ -10,6 +10,37 @@ import {
 import type { AcpConnection } from "./connection.js";
 import type { AcpSettingsStore } from "./settings-store.js";
 
+function normalizeBaseUrl(url: string): string {
+  return url.trim().replace(/\/+$/u, "");
+}
+
+function sameHeaders(
+  a: Readonly<Record<string, string>> | undefined,
+  b: Readonly<Record<string, string>> | undefined,
+): boolean {
+  const entriesA = Object.entries(a ?? {}).map(([k, v]) => [k.toLowerCase(), v] as const);
+  const entriesB = new Map(Object.entries(b ?? {}).map(([k, v]) => [k.toLowerCase(), v]));
+  return (
+    entriesA.length === entriesB.size && entriesA.every(([k, v]) => entriesB.get(k) === v)
+  );
+}
+
+/** claude-agent-acp 的 providers/set 会注入占位 ANTHROPIC_AUTH_TOKEN="acp-proxy"，与本机原生配置一致时跳过覆盖以保留原生真实认证。 */
+function matchesNativeClaudeAnthropic(
+  engine: AgentEngine,
+  config: AcpProviderConfig,
+  native: NativeConnection | undefined,
+): boolean {
+  return (
+    engine === "claude" &&
+    config.apiType === "anthropic" &&
+    native?.apiType === "anthropic" &&
+    native.baseUrl !== undefined &&
+    normalizeBaseUrl(config.baseUrl) === normalizeBaseUrl(native.baseUrl) &&
+    sameHeaders(config.headers, native.headers)
+  );
+}
+
 /** 只调用 ACP 的通用供应商接口；协议、请求头和模型查询均由 agent 处理。 */
 export class AcpProviderRouting {
   #restartRequired = false;
@@ -62,10 +93,20 @@ export class AcpProviderRouting {
   }
   async configure(connection: AcpConnection, config: AcpProviderConfig): Promise<AcpProviderPage> {
     const saved = structuredClone(config);
+    const native =
+      this.engine === "claude" || saved.headers === undefined ? await this.readNative() : undefined;
     // 密钥留空表示保留；先用应用私有配置，再复用原生凭据，绝不回传给浏览器。
     if (saved.headers === undefined) {
       const previous = (await this.store.read(this.engine)).providers?.[saved.providerId];
-      saved.headers = previous?.headers ?? (await this.readNative())?.headers ?? {};
+      saved.headers = previous?.headers ?? native?.headers ?? {};
+    }
+    if (matchesNativeClaudeAnthropic(this.engine, saved, native)) {
+      const provider = (await this.list(connection)).providers.find(
+        (item) => item.providerId === saved.providerId,
+      );
+      if (provider && !provider.required) {
+        return this.disable(connection, saved.providerId);
+      }
     }
     await this.#set(connection, saved);
     await this.store.update(this.engine, (current) => ({
@@ -99,7 +140,14 @@ export class AcpProviderRouting {
   }
   async restore(connection: AcpConnection): Promise<void> {
     const saved = await this.store.inspect(this.engine);
-    for (const config of Object.values(saved.providers ?? {})) await this.#set(connection, config);
+    const native =
+      this.engine === "claude" && Object.keys(saved.providers ?? {}).length > 0
+        ? await this.readNative()
+        : undefined;
+    for (const config of Object.values(saved.providers ?? {})) {
+      if (matchesNativeClaudeAnthropic(this.engine, config, native)) continue;
+      await this.#set(connection, config);
+    }
     for (const id of saved.disabledProviders ?? []) await this.#disable(connection, id);
   }
 }

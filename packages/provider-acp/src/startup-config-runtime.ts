@@ -80,7 +80,7 @@ export function createAcpStartupConfig(
         runtimeWorkspaceRoots: [cwd],
       },
       {},
-      { signal, handshakeTimeoutMs: 8_000 },
+      { signal, handshakeTimeoutMs: 15_000 },
     );
     try {
       signal.throwIfAborted();

@@ -11,7 +11,6 @@ import type {
   AgentTaskSettings,
   HostFileKind,
   ProjectGitStatus,
-  ProjectFileSearchEntry,
 } from "@codexly/protocol";
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { PromptInputAttachment } from "../../../shared/components/agent/prompt-input.js";
@@ -27,16 +26,12 @@ import {
   resolveThreadComposerSettings,
 } from "../composer-state.js";
 import { useWorkbenchComposerController } from "../hooks/use-workbench-composer-controller.js";
-import { useProjectFileSearch } from "../hooks/use-project-file-search.js";
+import { useComposerMentions } from "../hooks/use-composer-mentions.js";
 import {
   getPromptCommandItems,
   resolvePromptFileMention,
-  type PromptFileMention,
 } from "./prompt-command.js";
 import {
-  appendPromptFileReference,
-  fileReferencePlainText,
-  insertPromptFileReference,
   isPromptTextRange,
   serializePromptSkillContent,
   toPromptSkillSubmission,
@@ -70,7 +65,6 @@ type ComposerSessionOptions = Readonly<{
   skills: readonly AgentSkill[];
   taskId: string | undefined;
 }>;
-const emptyProjectFileSearchResults: readonly ProjectFileSearchEntry[] = [];
 export function useComposerSession({
   acp,
   engineCommands,
@@ -118,9 +112,6 @@ export function useComposerSession({
   );
   const [attachmentPickerKind, setAttachmentPickerKind] = useState<HostFileKind>();
   const [commandMenuOpen, setCommandMenuOpen] = useState(false);
-  const [fileMenuOpen, setFileMenuOpen] = useState(false);
-  const [fileMention, setFileMention] = useState<PromptFileMention>();
-  const [fileQuery, setFileQuery] = useState("");
   const [reviewMenuMode, setReviewMenuMode] = useState<"branches" | "scopes" | null>(null);
   const [commandQuery, setCommandQuery] = useState("");
   const [commandSlashCommand, setCommandSlashCommand] = useState<PromptCommandTrigger>();
@@ -203,37 +194,6 @@ export function useComposerSession({
   );
   const { attachmentsDisabled, draftInputDisabled, turnControlsDisabled } =
     deriveComposerInputAvailability(state, runtime?.writeAccess);
-  const fileSearch = useProjectFileSearch(
-    client,
-    projectId,
-    projectPath,
-    fileQuery,
-    codexEnabled && fileMenuOpen && projectToolsEnabled && !turnControlsDisabled,
-  );
-  const { filteredCommands, filteredSkills } = usePromptSuggestions(
-    getPromptCommandItems({
-      projectToolsEnabled,
-      acpCommands: acp ? (acp.availableCommands ?? []) : undefined,
-      engineCommands,
-    }),
-    capabilities?.skills.use === true ? skills : [],
-    commandQuery,
-    projectId,
-    commandSlashCommand?.trigger,
-  );
-  const fileSearchResults = fileSearch.data?.data ?? emptyProjectFileSearchResults;
-  const baseBranches = gitStatus?.baseBranches ?? [];
-  const menuItemCount = fileMenuOpen
-    ? fileSearchResults.length
-    : reviewMenuMode === "scopes"
-      ? 2
-      : reviewMenuMode === "branches"
-        ? baseBranches.length
-        : filteredSkills.length + filteredCommands.length;
-  const activeCommandItemId =
-    (!commandMenuOpen && !fileMenuOpen) || menuItemCount === 0
-      ? undefined
-      : `${commandMenuId}-item-${String(activeCommandIndex)}`;
   const handleAttachmentsChange = useCallback(
     (files: readonly PromptInputAttachment[]) => {
       setAttachments(files);
@@ -244,16 +204,27 @@ export function useComposerSession({
     },
     [composerDraftBinding],
   );
+  const handleAttachConversation = useCallback(
+    (attachment: PromptInputAttachment) => {
+      setAttachments((current) => [
+        ...current.filter((item) => item.name !== attachment.name),
+        attachment,
+      ]);
+      composerDraftBinding.update((current) => ({
+        ...current,
+        attachments: [
+          ...current.attachments.filter((item) => item.name !== attachment.name),
+          attachment,
+        ],
+      }));
+    },
+    [composerDraftBinding],
+  );
   const closeCommandMenu = useCallback(() => {
     setCommandMenuOpen(false);
     setCommandQuery("");
     setCommandSlashCommand(undefined);
     setReviewMenuMode(null);
-  }, []);
-  const closeFileMenu = useCallback(() => {
-    setFileMenuOpen(false);
-    setFileMention(undefined);
-    setFileQuery("");
   }, []);
   const replacePromptContent = useCallback(
     (nextContent: PromptSkillContent, cursorOffset?: number) => {
@@ -267,6 +238,60 @@ export function useComposerSession({
     },
     [composerDraftBinding],
   );
+  const {
+    closeFileMenu,
+    conversationSearchPending,
+    conversationSearchResults,
+    fileMention,
+    fileMenuOpen,
+    fileQuery,
+    fileSearchError,
+    fileSearchPending,
+    fileSearchResults,
+    mentionCount,
+    openFileMention,
+    referenceProjectPath,
+    selectActiveFileReference,
+    selectConversationReference,
+    selectFileReference,
+  } = useComposerMentions({
+    activeTaskId,
+    activeCommandIndex,
+    client,
+    codexEnabled,
+    onAttachConversation: handleAttachConversation,
+    onError: setMutationError,
+    projectId,
+    projectPath,
+    projectToolsEnabled,
+    promptContent,
+    replacePromptContent,
+    skillEditorRef,
+    turnControlsDisabled,
+  });
+  const { filteredCommands, filteredSkills } = usePromptSuggestions(
+    getPromptCommandItems({
+      projectToolsEnabled,
+      acpCommands: acp ? (acp.availableCommands ?? []) : undefined,
+      engineCommands,
+    }),
+    capabilities?.skills.use === true ? skills : [],
+    commandQuery,
+    projectId,
+    commandSlashCommand?.trigger,
+  );
+  const baseBranches = gitStatus?.baseBranches ?? [];
+  const menuItemCount = fileMenuOpen
+    ? mentionCount
+    : reviewMenuMode === "scopes"
+      ? 2
+      : reviewMenuMode === "branches"
+        ? baseBranches.length
+        : filteredSkills.length + filteredCommands.length;
+  const activeCommandItemId =
+    (!commandMenuOpen && !fileMenuOpen) || menuItemCount === 0
+      ? undefined
+      : `${commandMenuId}-item-${String(activeCommandIndex)}`;
   const navigatePromptHistory = useCallback(
     (direction: PromptHistoryDirection) => {
       const nextIndex = resolvePromptHistoryIndex(
@@ -292,43 +317,6 @@ export function useComposerSession({
     },
     [promptContent, promptHistoryEntries, promptHistoryIndex, replacePromptContent],
   );
-  const selectFileReference = useCallback(
-    (file: ProjectFileSearchEntry) => {
-      if (fileMention === undefined) {
-        return;
-      }
-      const currentContent = skillEditorRef.current?.getContent() ?? promptContent;
-      const nextContent = insertPromptFileReference(currentContent, fileMention, file);
-      const cursorPosition = fileMention.start + fileReferencePlainText(file).length + 1;
-      replacePromptContent(nextContent, cursorPosition);
-      closeFileMenu();
-      skillEditorRef.current?.focus(cursorPosition);
-    },
-    [closeFileMenu, fileMention, promptContent, replacePromptContent],
-  );
-  const referenceProjectPath = useCallback(
-    (file: ProjectFileSearchEntry) => {
-      const currentContent = skillEditorRef.current?.getContent() ?? promptContent;
-      const nextContent = appendPromptFileReference(currentContent, file);
-      const cursorPosition = serializePromptSkillContent(nextContent).length;
-      closeCommandMenu();
-      closeFileMenu();
-      setPromptHistoryIndex(null);
-      replacePromptContent(nextContent, cursorPosition);
-      skillEditorRef.current?.focus(cursorPosition);
-    },
-    [closeCommandMenu, closeFileMenu, promptContent, replacePromptContent],
-  );
-  const selectActiveFileReference = useCallback(() => {
-    if (!fileMenuOpen) {
-      return false;
-    }
-    const file = fileSearchResults[activeCommandIndex];
-    if (file !== undefined) {
-      selectFileReference(file);
-    }
-    return true;
-  }, [activeCommandIndex, fileMenuOpen, fileSearchResults, selectFileReference]);
   const handlePromptChange = useCallback(
     (nextContent: PromptSkillContent, serializedText: string, cursorOffset: number) => {
       setPromptContent(nextContent);
@@ -338,20 +326,13 @@ export function useComposerSession({
         content: nextContent,
       }));
       const nextFileMention = resolvePromptFileMention(serializedText, cursorOffset);
-      if (
-        codexEnabled &&
-        projectToolsEnabled &&
-        nextFileMention !== null &&
-        isPromptTextRange(nextContent, nextFileMention)
-      ) {
+      if (nextFileMention !== null && isPromptTextRange(nextContent, nextFileMention)) {
         setActiveCommandIndex(0);
         setCommandMenuOpen(false);
         setCommandQuery("");
         setCommandSlashCommand(undefined);
         setReviewMenuMode(null);
-        setFileMenuOpen(true);
-        setFileMention(nextFileMention);
-        setFileQuery(nextFileMention.query);
+        openFileMention(nextFileMention);
         return;
       }
       closeFileMenu();
@@ -370,7 +351,7 @@ export function useComposerSession({
       setCommandQuery(slashCommand.query);
       setCommandSlashCommand(slashCommand);
     },
-    [closeFileMenu, composerDraftBinding, codexEnabled, projectToolsEnabled],
+    [closeFileMenu, composerDraftBinding, openFileMention],
   );
   const { clearComposerInput, restoreComposerInput } = useComposerInputReset({
     binding: composerDraftBinding,
@@ -411,16 +392,14 @@ export function useComposerSession({
       setComposerModeState(undefined);
       setActiveCommandIndex(0);
       setCommandMenuOpen(false);
-      setFileMenuOpen(false);
-      setFileMention(undefined);
-      setFileQuery("");
+      closeFileMenu();
       setReviewMenuMode(null);
       setCommandQuery("");
       setCommandSlashCommand(undefined);
     }
     // 路由相关请求结果不能写入刚激活的其他聊天。
     resetController(composerScopeChanged);
-  }, [composerDraftBinding, composerScope, resetController, routeScope]);
+  }, [closeFileMenu, composerDraftBinding, composerScope, resetController, routeScope]);
 
   return {
     activeCommandIndex,
@@ -448,14 +427,16 @@ export function useComposerSession({
     composerScope,
     connectionState: runtime?.connectionState ?? "connected",
     contextUsage,
+    conversationSearchPending,
+    conversationSearchResults,
     draftInputDisabled,
     filteredCommands,
     filteredSkills,
     fileMenuOpen,
     fileMention,
     fileQuery,
-    fileSearchError: fileSearch.error,
-    fileSearchPending: fileSearch.isPending,
+    fileSearchError,
+    fileSearchPending,
     fileSearchResults,
     handleAttachmentsChange,
     handlePromptChange,
@@ -474,14 +455,12 @@ export function useComposerSession({
     selectedModel,
     selectedReasoningEffort,
     selectActiveFileReference,
+    selectConversationReference,
     selectFileReference,
     setActiveCommandIndex,
     setAttachmentPickerKind,
     setAttachments,
     setCommandMenuOpen,
-    setFileMenuOpen,
-    setFileMention,
-    setFileQuery,
     setCommandQuery,
     setCommandSlashCommand,
     setIsSubmitting,

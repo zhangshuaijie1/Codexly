@@ -77,6 +77,23 @@ export type CodexlyAppUpdateClient = Pick<
 export type CodexlyMcpServersClient = Pick<CodexlyClient, "listMcpServers">;
 export type CodexlyMcpServersMutationClient = Pick<CodexlyClient, "retryMcpServers">;
 export type CodexlySkillsClient = Pick<CodexlyClient, "listSkills">;
+export type CodexlySkillMarketClient = Pick<
+  CodexlyClient,
+  | "getOfficialPlugin"
+  | "installOfficialPlugin"
+  | "listAntigravityExtensions"
+  | "listClaudeExtensions"
+  | "listConfiguredMcpServers"
+  | "listInstalledSkills"
+  | "listOfficialPlugins"
+  | "mutateAntigravityExtension"
+  | "mutateClaudeExtension"
+  | "openSkillDirectory"
+  | "reconcileOfficialPlugins"
+  | "setMcpServerEnabled"
+  | "setSkillEnabled"
+  | "uninstallOfficialPlugin"
+>;
 export type CodexlySettingsClient = Pick<
   CodexlyClient,
   | "getAcpDefaults"
@@ -188,10 +205,21 @@ export type CodexlyWorkbenchClient = Partial<Pick<CodexlyClient, "cancelAcpBackg
   CodexlyMcpServersClient &
   CodexlyMcpServersMutationClient &
   CodexlySkillsClient &
+  CodexlySkillMarketClient &
   CodexlySettingsClient &
   CodexlyScheduledTaskClient &
+  CodexlyTaskCollaborationClient &
   CodexlySourceFileClient &
   CodexlyGlobalSearchClient;
+export type CodexlyTaskCollaborationClient = Pick<
+  CodexlyClient,
+  | "readTaskCollaboration"
+  | "startTaskCollaboration"
+  | "approveTaskCollaboration"
+  | "stopTaskCollaboration"
+  | "retryTaskCollaboration"
+  | "verifyTaskCollaboration"
+>;
 export type CodexlySnapshotClient = Pick<CodexlyClient, "readTask">;
 
 export {

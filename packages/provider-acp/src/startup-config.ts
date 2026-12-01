@@ -92,7 +92,7 @@ export class AcpStartupConfig {
     const cancel = new AbortController();
     const active = AbortSignal.any([
       cancel.signal,
-      AbortSignal.timeout(8_000),
+      AbortSignal.timeout(15_000),
       ...(signal ? [signal] : []),
     ]);
     const work = async () => {

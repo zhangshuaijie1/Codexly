@@ -243,6 +243,7 @@ export async function runStart(
       projectTodoRepository: stateRepository,
       settingsRepository: stateRepository,
       localCatalogStore: stateRepository,
+      appDataDirectory: applicationDirectory,
       staticRoot: dependencies.webRoot,
       // 显式工作区仍控制临时任务边界；未配置时使用稳定的用户目录，不继承终端目录。
       standaloneCwd: options.workspaceRoots?.[0] ?? runtimeCwd,

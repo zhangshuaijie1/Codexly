@@ -33,3 +33,17 @@ export async function findAgentExecutable(
       }
     }
 }
+
+const PORTABLE_NODE_PATTERN = /[\\/]runtime[\\/](?:node[\\/](?:bin[\\/])?node(?:\.exe)?|node\.exe)$/iu;
+
+/** 托管 Node Agent 在便携目录移动或 runtime 路径变化后，若便携 node 缺失则回退到当前 Node。 */
+export async function resolveManagedNodeCommand(command: string): Promise<string> {
+  if (!isAbsolute(command) || !PORTABLE_NODE_PATTERN.test(command)) return command;
+  try {
+    if ((await stat(command)).isFile()) return command;
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    if (code !== "ENOENT" && code !== "ENOTDIR") throw error;
+  }
+  return process.execPath;
+}

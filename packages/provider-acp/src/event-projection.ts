@@ -51,6 +51,9 @@ export class AcpEventProjection {
   #mediaCount = 0;
   #mediaBytes = 0;
   #attachments: HistoricalTaskAttachments | undefined;
+  readonly autoApprove: boolean;
+  readonly readOnlyReview: boolean;
+  readonly #onActivity: (() => void) | undefined;
   acpMessageId: string | undefined;
   plan: AgentPlan | null = null;
 
@@ -61,9 +64,13 @@ export class AcpEventProjection {
     private readonly deferCompletion = false,
     private readonly attachmentStore?: () => HistoricalTaskAttachments,
     startedAt = new Date().toISOString(),
+    options?: { autoApprove?: boolean; readOnlyReview?: boolean; onActivity?: () => void },
   ) {
     // 用户提交回合沿用初始化前的起点，正式回合接管时继续累计握手和配置等待时间。
     this.#startedAt = startedAt;
+    this.autoApprove = options?.autoApprove === true;
+    this.readOnlyReview = options?.readOnlyReview === true;
+    this.#onActivity = options?.onActivity;
     this.#messages = new AcpMessageProjection(
       this.taskId,
       this.turnId,
@@ -94,6 +101,7 @@ export class AcpEventProjection {
   }
 
   announceSubagent(item: AcpSubagentItem): void {
+    this.#onActivity?.();
     const previous = this.#items.get(item.id);
     if (previous && JSON.stringify(previous) === JSON.stringify(item)) return;
     this.#items.set(item.id, item);
@@ -157,6 +165,7 @@ export class AcpEventProjection {
 
   update(update: SessionUpdate, subagent?: AcpSubagentItem, media?: MediaReferences) {
     if (this.#status !== "running") throw new Error("ACP 回合已经结束");
+    this.#onActivity?.();
     const scope = subagent?.id ?? "";
     if (subagent && !this.#items.has(scope)) this.announceSubagent(subagent);
     switch (update.sessionUpdate) {
@@ -407,6 +416,7 @@ export class AcpEventProjection {
   }
 
   storageFailed(message: string): void {
+    this.#onActivity?.();
     this.#settlementError = message;
     this.emit({
       type: "provider.error",
@@ -468,6 +478,7 @@ export class AcpEventProjection {
   }
 
   #emitItem(type: "item.started" | "item.completed", item: AgentItem): void {
+    this.#onActivity?.();
     this.emit({
       type,
       taskId: this.taskId,

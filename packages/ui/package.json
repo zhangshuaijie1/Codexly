@@ -67,6 +67,15 @@
       "default": "./src/agent/code-token-cache.ts"
     },
     "./core/document-workspace.css": "./src/core/document-workspace.css",
+    "./core/acp-preview-cache": {
+      "types": "./src/core/acp-preview-cache.ts",
+      "default": "./src/core/acp-preview-cache.ts"
+    },
+    "./core/extension-center.css": "./src/core/extension-center.css",
+    "./core/extension-center-types": {
+      "types": "./src/core/extension-center-types.ts",
+      "default": "./src/core/extension-center-types.ts"
+    },
     "./agent/*": {
       "types": "./src/agent/*.tsx",
       "default": "./src/agent/*.tsx"

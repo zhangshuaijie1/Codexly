@@ -24,6 +24,7 @@ export function rewriteTemporaryTaskUrl(url: string): string {
     !hostOpenRoute &&
     !acpPreviewRoute &&
     suffix !== "/submissions" &&
+    suffix !== "/collaborations" &&
     suffix !== "/events" &&
     suffix !== "/skills"
   ) {

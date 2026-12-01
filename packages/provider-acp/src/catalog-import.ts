@@ -44,6 +44,8 @@ export async function importAcpCatalog(
       if (known.has(session.sessionId)) continue;
       if (!session.sessionId || !isAbsolute(session.cwd))
         throw new Error("ACP 历史会话身份或工作目录无效");
+      // Antigravity 桌面客户端会话在 Windows 上返回 /d%3A/... 路径，agy acp 禁止跨应用加载。
+      if (engine === "acp-antigravity-acp" && /^\/[a-z]%3a\//iu.test(session.cwd)) continue;
       const matched = projects.filter((project) => project.path === session.cwd);
       const date = session.updatedAt ? Date.parse(session.updatedAt) : NaN;
       const task: LocalTask = {

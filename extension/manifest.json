@@ -1,0 +1,27 @@
+{
+  "manifest_version": 3,
+  "name": "Codexly 网页方案同步",
+  "version": "1.0.0",
+  "description": "一键将 ChatGPT、Gemini、DeepSeek 等网页对话同步到本地 Codexly，供工作区 @ 引用方案。",
+  "permissions": ["activeTab", "scripting", "storage", "contextMenus"],
+  "host_permissions": ["http://127.0.0.1/*", "http://localhost/*"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Codexly 网页方案同步"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://chatgpt.com/*",
+        "https://chat.openai.com/*",
+        "https://gemini.google.com/*",
+        "https://chat.deepseek.com/*"
+      ],
+      "js": ["extractors.js", "content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

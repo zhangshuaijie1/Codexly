@@ -22,7 +22,7 @@ import type { QueuedComposerPrompt } from "../composer-queue-state.js";
 import type { ComposerState, ComposerSubmitAction } from "../composer-state.js";
 import type { PromptCommandItem } from "./prompt-command.js";
 import type { PromptSkillContent, PromptSkillEditorHandle } from "./prompt-skill-editor.js";
-import type { ComposerMode } from "./workbench-composer-contracts.js";
+import type { ComposerMode, MentionConversationItem } from "./workbench-composer-contracts.js";
 import type { ProjectTodoRecord } from "../project-todo-store.js";
 
 export type CommandAvailability = Readonly<{ available: boolean; reason?: string }>;
@@ -57,6 +57,8 @@ export type WorkbenchComposerViewProps = Readonly<{
   commandSurfaceRef: RefObject<HTMLDivElement | null>;
   composerMode: ComposerMode | undefined;
   composerScope: string;
+  conversationSearchPending?: boolean;
+  conversationSearchResults?: readonly MentionConversationItem[];
   contextUsage: AgentContextUsage | null | undefined;
   creatingBranch: string | undefined;
   workspace?: ComposerWorkspace;
@@ -103,6 +105,7 @@ export type WorkbenchComposerViewProps = Readonly<{
   onPromptHistoryNavigate: (direction: "next" | "previous") => boolean;
   onSelectActiveCommand: () => void;
   onSelectAttachmentKind: (kind: PromptInputAttachmentKind) => void;
+  onSelectConversationReference?: (item: MentionConversationItem) => void;
   onSelectFileReference: (file: ProjectFileSearchEntry) => void;
   onSelectSkill: (skill: AgentSkill) => void;
   onSettingsChange: (

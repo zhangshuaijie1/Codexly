@@ -8,8 +8,10 @@ import type {
   AgentMessageAttachment,
   AcpConfigValues,
   AgentEngine,
+  AgentTurnOptions,
   SavedPromptsRequest,
   SharedSavedPrompt,
+  TaskCollaboration,
 } from "@codexly/protocol";
 /** 应用目录与任务独立于执行引擎；sessionId 仅用于适配器恢复会话。 */
 export interface LocalProject {
@@ -58,6 +60,22 @@ export interface AcpScheduledConfig extends AcpScheduledConfigKey {
 export interface AcpScheduledPlan extends AcpScheduledConfigKey {
   definition: AcpScheduledPlanDefinition;
   revision: number;
+}
+
+export interface TaskCollaborationRecord {
+  id: string;
+  collaboration: TaskCollaboration;
+  projectId: string;
+  leadTurnId: string;
+  activeLeadTurnId?: string;
+  leadOptions?: AgentTurnOptions;
+  leadConfigValues?: AcpConfigValues;
+  reviewerTurnId?: string;
+  prompt: string;
+  handoff?: string;
+  workspacePath?: string;
+  createdAt: number;
+  attempt: number;
 }
 export interface AcpPlanView extends AcpScheduledPlan {
   state: AcpPlanState | null;
@@ -252,6 +270,18 @@ export interface CatalogOperations {
   ];
   "task.remove": [{ id: string }, boolean];
   "task.list": [LocalTaskQuery, { data: LocalTask[]; nextCursor: string | null }];
+  "collaboration.list": [{ projectId: string; taskId: string }, TaskCollaborationRecord[]];
+  "collaboration.read": [
+    { projectId: string; taskId: string; id?: string },
+    TaskCollaborationRecord | null,
+  ];
+  "collaboration.active": [undefined, TaskCollaborationRecord[]];
+  "collaboration.create": [TaskCollaborationRecord, TaskCollaborationRecord];
+  "collaboration.update": [TaskCollaborationRecord, boolean];
+  "collaboration.registerSubtask": [
+    { projectId: string; parentTaskId: string; taskId: string },
+    boolean,
+  ];
   "migration.done": [undefined, boolean];
   "migration.import": [
     { projects: (LocalProject & { sourceId?: string })[]; tasks: LocalTask[] },

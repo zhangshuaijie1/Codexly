@@ -1,4 +1,4 @@
-import { findAgentExecutable, type AgentCommand } from "./agent-executable.js";
+import { findAgentExecutable, resolveManagedNodeCommand, type AgentCommand } from "./agent-executable.js";
 import {
   lstat,
   mkdir,
@@ -484,7 +484,7 @@ export class AcpAgentCatalog {
       }
     }
     return {
-      command: record.command,
+      command: record.managed ? await resolveManagedNodeCommand(record.command) : record.command,
       // 旧安装记录在实际启动处迁移；手工配置的第三方 ACP 包装器保留原参数。
       args:
         engine === "acp-codefree-o" &&

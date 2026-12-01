@@ -1,24 +1,12 @@
+import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { AcpBackgroundTarget, AcpConfigOption } from "@codexly/protocol";
 import { HistoricalTaskAttachments } from "@codexly/core/task-attachments";
-import { randomUUID } from "node:crypto";
+import { createTurnIdleWatchdog } from "./turn-watchdog.js";
 import type * as acp from "@agentclientprotocol/sdk/unstable";
 import { createAcpTaskManagement, type AcpTaskManagement } from "./task-management.js";
 import * as taskSnapshot from "./task-snapshot.js";
-import {
-  AgentTurnNotSubmittedError,
-  type AgentExecutionAdapter,
-  type AgentTaskScope,
-  type LocalCatalogStore,
-  type LocalTask,
-  type AgentProviderEventListener,
-  type AgentProviderTurnInput,
-  type StartAgentTaskOptions,
-  type ReadAgentTaskInput,
-  type AgentProviderTaskSnapshot,
-  type ResolvePendingRequestInput,
-  type AgentProviderEventSubscriptionOptions,
-} from "@codexly/core";
+import { AgentTurnNotSubmittedError, type AgentExecutionAdapter, type AgentTaskScope, type LocalCatalogStore, type LocalTask, type AgentProviderEventListener, type AgentProviderTurnInput, type StartAgentTaskOptions, type ReadAgentTaskInput, type AgentProviderTaskSnapshot, type ResolvePendingRequestInput, type AgentProviderEventSubscriptionOptions } from "@codexly/core";
 import type { AcpConfigValues, AgentEngine, AgentTurnOptions, AgentTurn } from "@codexly/protocol";
 import type { AcpConnection, AcpClientCallbacks } from "./connection.js";
 import type { AcpHistory } from "./history.js";
@@ -274,6 +262,21 @@ export class AcpAgentProvider implements AgentExecutionAdapter {
         if (this.engine === "codex" && !this.#ephemeral.has(id))
           await this.initialization?.markFirstPrompt({ ...task, sessionId }, sessionId);
         await this.#background.flush(id);
+        const projectionRef: { current?: AcpEventProjection } = {};
+        const watchdog = createTurnIdleWatchdog({
+          enabled: Boolean(originalInput.autoApprove ?? originalInput.readOnlyReview),
+          isRunning: () => projectionRef.current?.running ?? false,
+          hasPendingInteraction: () =>
+            this.#permissions.list(id).length > 0 || this.#elicitations.list(id).length > 0,
+          cancelTurn: () => {
+            const active = projectionRef.current;
+            if (!active) return;
+            void agent.cancel(sessionId).catch(() => undefined);
+            this.#permissions.cancelTurn(id, active.turnId);
+            this.#elicitations.finishTurn(id, active.turnId);
+          },
+          failTurn: (message) => projectionRef.current?.fail(message),
+        });
         const projection = new AcpEventProjection(
           id,
           randomUUID(),
@@ -281,7 +284,17 @@ export class AcpAgentProvider implements AgentExecutionAdapter {
           true,
           this.#ephemeral.has(id) ? undefined : () => this.history.cache.content(id),
           startedAt,
+          watchdog.enabled
+            ? {
+                autoApprove: Boolean(originalInput.autoApprove),
+                readOnlyReview: Boolean(originalInput.readOnlyReview),
+                onActivity: () => {
+                  watchdog.reset();
+                },
+              }
+            : undefined,
         );
+        projectionRef.current = projection;
         this.#active.set(id, projection);
         projection.userMessage(`acp:message:user:${randomUUID()}`, originalInput.text, attachments);
         const turn = projection.snapshot();
@@ -291,13 +304,22 @@ export class AcpAgentProvider implements AgentExecutionAdapter {
           signal.throwIfAborted();
         }
         submitted();
-        const settlement = sendAcpPrompt(
+        if (watchdog.enabled) watchdog.reset();
+        const promptPromise = sendAcpPrompt(
           agent,
           sessionId,
           prompt,
           projection,
           originalInput.submissionKey,
-        ).then((final) => this.#commitTurn(id, projection, final, prompt));
+        );
+        void promptPromise.catch(() => undefined);
+        const settlement = (
+          watchdog.abortPromise ? Promise.race([promptPromise, watchdog.abortPromise]) : promptPromise
+        )
+          .then((final) => this.#commitTurn(id, projection, final, prompt))
+          .finally(() => {
+            watchdog.clear();
+          });
         this.#settlements.add(settlement);
         this.#taskSettlements.set(id, settlement);
         void settlement.finally(() => {
@@ -442,59 +464,37 @@ export class AcpAgentProvider implements AgentExecutionAdapter {
       }
       if (this.#active.get(id)?.running || this.#failedCommits.has(id)) return "busy" as const;
       await this.#taskSettlements.get(id);
-      await this.#background.flush(id);
-      if (await this.#link.releaseSession(id, this.#ephemeral.has(id)))
-        this.#needsDefaults.delete(id);
-      this.#active.delete(id);
-      this.#ephemeral.delete(id);
-      await this.#historyUse.release(id);
-      return "unsubscribed" as const;
-    });
-  }
+    await this.#background.flush(id);
+    if (await this.#link.releaseSession(id, this.#ephemeral.has(id))) this.#needsDefaults.delete(id);
+    this.#active.delete(id); this.#ephemeral.delete(id);
+    await this.#historyUse.release(id);
+    return "unsubscribed" as const;
+  }); }
   interruptTurn(id: string, turnId: string): Promise<void> {
-    // 中断与新输入串行，防止旧取消通知落到后来回合。
     return this.#serial(id, async () => {
       await this.#task(id);
       const session = this.#link.sessions.get(id);
       const active = this.#active.get(id);
       const agent = this.#link.instance;
       if (!session || !agent || !active?.running || active.turnId !== turnId) return;
-      // 先向 Agent 发出回合取消，再释放等待中的用户交互，避免 Agent 抢先继续执行。
       await agent.cancel(session);
-      this.#permissions.cancelTurn(id, turnId);
-      this.#elicitations.finishTurn(id, turnId);
+      this.#permissions.cancelTurn(id, turnId); this.#elicitations.finishTurn(id, turnId);
     });
   }
-  async startConfiguredTurn(
-    id: string,
-    input: AgentProviderTurnInput,
-    initialConfig?: AcpConfigValues,
-  ): Promise<AgentTurn> {
+  async startConfiguredTurn(id: string, input: AgentProviderTurnInput, initialConfig?: AcpConfigValues): Promise<AgentTurn> {
     await this.#taskSettlements.get(id);
     return this.#startTurn(id, input, {}, undefined, initialConfig);
   }
   async readTaskAttachment(id: string, attachmentId: string) {
-    await this.#task(id);
-    return this.#historyUse.readAttachment(this.attachments, id, attachmentId);
+    await this.#task(id); return this.#historyUse.readAttachment(this.attachments, id, attachmentId);
   }
   async resolvePendingRequest(input: ResolvePendingRequestInput) {
     await this.#task(input.taskId);
-    return input.type === "mcp_elicitation"
-      ? this.#elicitations.resolve(input)
-      : this.#permissions.resolve(input);
+    return input.type === "mcp_elicitation" ? this.#elicitations.resolve(input) : this.#permissions.resolve(input);
   }
   async close(): Promise<void> {
-    this.#closed = true;
-    this.#permissions.close();
-    this.#elicitations.clear();
-    try {
-      await this.#link.close();
-      await Promise.allSettled(this.#operations.values());
-      await Promise.all(this.#settlements);
-      await this.#background.close();
-    } finally {
-      this.#listeners.clear();
-      await this.#historyUse.close();
-    }
+    this.#closed = true; this.#permissions.close(); this.#elicitations.clear();
+    try { await this.#link.close(); await Promise.allSettled(this.#operations.values()); await Promise.all(this.#settlements); await this.#background.close(); }
+    finally { this.#listeners.clear(); await this.#historyUse.close(); }
   }
 }

@@ -17,6 +17,7 @@ export const workbench = {
   split: splitWorkspaceEnglish,
   globalSearch,
   scheduledTasks,
+  skillsMarket: { title: "Extension Center" },
   pet: {
     activeTasks: "Active tasks",
     activitySummary: "{{count}} active tasks, {{waiting}} waiting for attention",

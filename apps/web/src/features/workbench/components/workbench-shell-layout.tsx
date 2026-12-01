@@ -1,7 +1,12 @@
 import { ComposerPromptProjectsContext } from "@codexly/ui/core/composer-submit-actions";
 import { WorkbenchDocumentWorkspace } from "./workbench-document-workspace.js";
 import { useSplitInspectorBridge } from "@codexly/ui/core/split-inspector";
-import { useRef, type CSSProperties, type ReactNode } from "react";
+import { lazy, Suspense, useMemo, useRef, type CSSProperties, type ReactNode } from "react";
+import type { TaskCollaboration } from "@codexly/protocol";
+import {
+  activeCollaborationPhases,
+  failedCollaborationPhases,
+} from "./task-collaboration-queries.js";
 
 import { Button } from "../../../shared/components/core/button.js";
 import { RuntimeUnavailable } from "../../../shared/components/core/runtime-unavailable.js";
@@ -21,8 +26,15 @@ import { TaskBoardContainer } from "./task-board-container.js";
 import { WorkbenchShellHeader } from "./workbench-shell-header.js";
 import { ScheduledTasksView } from "./scheduled-tasks-view.js";
 
+const SkillsMarketContainer = lazy(() =>
+  import("../../skills-market/skills-market-container.js").then((module) => ({
+    default: module.SkillsMarketContainer,
+  })),
+);
+
 export function WorkbenchShellLayout({
   board,
+  extensionSection,
   embedded = false,
   workspaceContent,
   composerDraftId,
@@ -34,6 +46,7 @@ export function WorkbenchShellLayout({
   todoId,
 }: Readonly<{
   board: boolean;
+  extensionSection?: string;
   embedded?: boolean;
   workspaceContent?: ReactNode;
   composerDraftId?: string;
@@ -54,6 +67,7 @@ export function WorkbenchShellLayout({
     capabilities,
     client,
     codexEnabled,
+    collaboration,
     closeInspector,
     closeSidebar,
     draftSettings,
@@ -92,9 +106,12 @@ export function WorkbenchShellLayout({
     selectedRootId,
     openInspectorDocument,
     setGlobalSettingsSection,
+    setInspectorOpen,
+    setInspectorTab,
     setInspectorWidth,
     setSidebarWidth,
     setSelectedRootId,
+    setSubagentDialogSelection,
     sidebarConnectionState,
     sidebarOpen,
     sidebarWidth,
@@ -114,7 +131,43 @@ export function WorkbenchShellLayout({
     `${projectId}:${todoId ?? "new"}:${String(temporary)}`,
     beginNewChatSubmission,
   );
-  const utilityView = board || scheduled;
+  const timelineCollaboration = useMemo(() => {
+    if (taskId === undefined) return undefined;
+    return {
+      ...collaboration.timelineProps,
+      onInspect: (item: TaskCollaboration) => {
+        const subtaskId = item.executorTaskIds?.at(-1) ?? item.reviewerTaskId;
+        if (subtaskId) {
+          setSubagentDialogSelection({
+            parentTaskId: taskId,
+            projectId,
+            selection: {
+              taskId: subtaskId,
+              status: activeCollaborationPhases.has(item.phase)
+                ? "running"
+                : failedCollaborationPhases.has(item.phase)
+                  ? "failed"
+                  : "completed",
+            },
+          });
+        } else {
+          setInspectorTab("reviews");
+          setInspectorOpen(true);
+        }
+      },
+      onRevise: (prompt: string) => {
+        composerRef.current?.insertFollowup(prompt);
+      },
+    };
+  }, [
+    collaboration.timelineProps,
+    projectId,
+    setInspectorOpen,
+    setInspectorTab,
+    setSubagentDialogSelection,
+    taskId,
+  ]);
+  const utilityView = board || scheduled || extensionSection !== undefined;
   return (
     <ComposerPromptProjectsContext value={projects}>
       <div
@@ -204,12 +257,19 @@ export function WorkbenchShellLayout({
         {workspaceContent ?? (
           <main
             aria-label={t(
-              scheduled ? "scheduledTasks.title" : board ? "taskBoard.label" : "shell.timeline",
+              extensionSection !== undefined
+                ? "skillsMarket.title"
+                : scheduled
+                  ? "scheduledTasks.title"
+                  : board
+                    ? "taskBoard.label"
+                    : "shell.timeline",
             )}
             className="flex min-h-0 min-w-0 flex-col bg-content"
           >
             <WorkbenchShellHeader
               board={board}
+              {...(extensionSection === undefined ? {} : { extensionSection })}
               context={context}
               projectId={projectId}
               scheduled={scheduled}
@@ -221,7 +281,24 @@ export function WorkbenchShellLayout({
               projectId={projectId}
               enabled={!utilityView}
             >
-              {scheduled ? (
+              {extensionSection !== undefined ? (
+                <Suspense fallback={null}>
+                  <SkillsMarketContainer
+                    onSectionChange={(next) => {
+                      void (temporary
+                        ? context.navigate({
+                            params: { section: next },
+                            to: "/temporary/extensions/$section",
+                          })
+                        : context.navigate({
+                            params: { projectId, section: next },
+                            to: "/p/$projectId/extensions/$section",
+                          }));
+                    }}
+                    section={extensionSection}
+                  />
+                </Suspense>
+              ) : scheduled ? (
                 <ScheduledTasksView context={context} projectId={projectId} temporary={temporary} />
               ) : board ? (
                 <TaskBoardContainer projectId={projectId} />
@@ -300,6 +377,9 @@ export function WorkbenchShellLayout({
                 </>
               ) : (
                 <ActiveTaskWorkbench
+                  {...(timelineCollaboration === undefined
+                    ? {}
+                    : { collaboration: timelineCollaboration })}
                   capabilities={capabilities}
                   client={client}
                   composerRef={composerRef}

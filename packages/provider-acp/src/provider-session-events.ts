@@ -193,9 +193,19 @@ export function acpSessionCallbacks({
       const found = owner(request.sessionId);
       if (!found || signal.aborted) return Promise.resolve({ outcome: { outcome: "cancelled" } });
       const { task, turn, subagent } = found;
-      if (link().instance?.canAutoApprove(found.root)) {
+      if (turn.readOnlyReview) {
+        const reject = request.options.find(({ kind }) => kind === "reject_once");
+        return Promise.resolve({
+          outcome: reject
+            ? { outcome: "selected", optionId: reject.optionId }
+            : { outcome: "cancelled" },
+        });
+      }
+      if (turn.autoApprove || link().instance?.canAutoApprove(found.root)) {
         // 仅批准厂商实际提交的待审批操作。沿用原始 ID，授权限本次请求。
-        const once = request.options.find(({ kind }) => kind === "allow_once");
+        const once =
+          request.options.find(({ kind }) => kind === "allow_once") ??
+          request.options.find(({ kind }) => kind === "allow_always");
         return Promise.resolve({
           outcome: once
             ? { outcome: "selected", optionId: once.optionId }
@@ -216,6 +226,8 @@ export function acpSessionCallbacks({
       if (
         !found ||
         !instance ||
+        found.turn.readOnlyReview ||
+        found.turn.autoApprove ||
         (active.get(found.task)?.running && !instance.canElicitInSession(found.root))
       )
         return Promise.resolve({ action: "cancel" });

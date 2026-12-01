@@ -137,6 +137,7 @@ export interface AgentProviderQueue {
 export type StartAgentTaskOptions = Readonly<{
   engine?: AgentEngine;
   ephemeral?: boolean;
+  subtask?: boolean;
   workspacePath?: string;
 }>;
 
@@ -171,6 +172,10 @@ export type AgentProviderTurnInput = Readonly<{
     mediaType: AgentImageMediaType;
     path: string;
   }>[];
+  /** 当执行主从编排子任务（执行/只读复核）时注入运行约束与权限策略。 */
+  autoApprove?: boolean;
+  readOnlyReview?: boolean;
+  systemInstruction?: string;
   // 仅供 Server 内部的结构化任务使用，浏览器协议不接受任意 Schema。
   outputSchema?: Readonly<Record<string, unknown>>;
   skills: readonly AgentSkillReference[];

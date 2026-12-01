@@ -108,6 +108,7 @@ export const conversation = {
     goalTokenBudget: "{{used}} / {{budget}} tokens",
     goalTokens: "已使用 {{used}} tokens",
     history: "历史",
+    reviews: "协作复核",
     loading: "正在读取...",
     mcpMore: "更多 MCP 操作",
     mcpEmpty: "暂无 MCP 服务",

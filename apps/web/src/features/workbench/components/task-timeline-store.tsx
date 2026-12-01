@@ -2,8 +2,8 @@ import { TaskTimelinePagination } from "@codexly/ui/agent/task-timeline-paginati
 import { isHiddenFromRootTimeline } from "@codexly/frontend-core/acp-subagent-presentation";
 import { useConversationDisplayPreference } from "@codexly/ui/core/conversation-display-preferences";
 import { conversationDisplayPreferences } from "../../settings/conversation-display-preferences.js";
-import { StorePendingRequestList } from "./task-timeline-pending-requests.js";
 export { StorePendingRequestList } from "./task-timeline-pending-requests.js";
+import { TaskTimelineStoreFooter } from "./task-timeline-store-footer.js";
 import { TurnProcessHistory } from "./task-timeline-lazy-process.js";
 import { TimelineImageProvider } from "./timeline-image-provider.js";
 import { hasPromptTurnFinished } from "@codexly/frontend-core/prompt-delivery";
@@ -20,6 +20,8 @@ import {
   mergeTimelineTurns,
 } from "@codexly/frontend-core/timeline-turn-groups";
 import { StoredAssistantGroup } from "./task-timeline-store-assistant.js";
+import type { TimelineCollaborationProps } from "./task-collaboration-queries.js";
+import { LazyTurnCollaborationList } from "./task-collaboration-lazy.js";
 import type { HistoryAnchor } from "../../search/history-navigation.js";
 
 import { i18n } from "../../../i18n/i18n.js";
@@ -34,7 +36,6 @@ import type { BuildPlanAction, ForkTaskAction } from "./task-timeline-contracts.
 import { resolveCompletedTurnProcessItemIds } from "./task-timeline-process.js";
 import { getTaskTimelineNavigationItems } from "./task-timeline-navigation.js";
 import { TaskTimelineSearchNavigation } from "./task-timeline-search-navigation.js";
-import { StoreTaskNoticeList } from "./task-timeline-notices.js";
 import { RunningReplyStatus } from "./task-timeline-running.js";
 import { PendingPromptDisplay, type PendingPrompt } from "./pending-prompt.js";
 import { StoredUserMessage, groupStoredTurnTimelineItems } from "./task-timeline-store-items.js";
@@ -42,6 +43,7 @@ import { TimelineState, TurnProcessingTime } from "./task-timeline-status.js";
 
 // 分组成员引用稳定后，父时间线的结构更新不会再触发未变化历史的正文与文件变更聚合。
 export const StoreTurnTimelineSection = memo(function StoreTurnTimelineSection({
+  collaboration,
   onBuildPlan,
   onForkTask,
   onOpenFileDiff,
@@ -57,6 +59,7 @@ export const StoreTurnTimelineSection = memo(function StoreTurnTimelineSection({
   pendingPrompt,
   hasNextSubmission = false,
 }: Readonly<{
+  collaboration?: TimelineCollaborationProps;
   onBuildPlan?: BuildPlanAction;
   onForkTask?: ForkTaskAction;
   onOpenFileDiff: (change: AgentFileChange) => void;
@@ -132,6 +135,13 @@ export const StoreTurnTimelineSection = memo(function StoreTurnTimelineSection({
   const hasAssistantItems = firstAssistantGroupIndex >= 0;
   const lastTurnItemKey = itemKeys.at(-1);
   const hasUserMessage = timelineGroups.some((group) => group.type === "user");
+  const collapseOrchestratePlan =
+    collaboration?.items.some(
+      (item) =>
+        item.mode === "orchestrate" &&
+        item.phase !== "leadRunning" &&
+        item.phase !== "leadFailed",
+    ) ?? false;
 
   return (
     <section
@@ -142,19 +152,22 @@ export const StoreTurnTimelineSection = memo(function StoreTurnTimelineSection({
       {pendingPrompt !== undefined && !hasUserMessage ? (
         <PendingPromptDisplay prompt={pendingPrompt} />
       ) : null}
-      {timelineGroups.map((group, groupIndex) =>
-        group.type === "user" ? (
-          <StoredUserMessage
-            itemKey={group.itemKey}
-            key={group.itemKey}
-            onOpenFileDiff={onOpenFileDiff}
-            onOpenSourceFile={onOpenSourceFile}
-            projectId={projectId}
-            store={store}
-            taskId={taskId}
-            turn={turn}
-          />
-        ) : (
+      {timelineGroups.map((group, groupIndex) => {
+        if (group.type === "user") {
+          return (
+            <StoredUserMessage
+              itemKey={group.itemKey}
+              key={group.itemKey}
+              onOpenFileDiff={onOpenFileDiff}
+              onOpenSourceFile={onOpenSourceFile}
+              projectId={projectId}
+              store={store}
+              taskId={taskId}
+              turn={turn}
+            />
+          );
+        }
+        const assistantGroup = (
           <StoredAssistantGroup
             itemKeys={group.itemKeys}
             key={group.key}
@@ -181,8 +194,21 @@ export const StoreTurnTimelineSection = memo(function StoreTurnTimelineSection({
             taskId={taskId}
             turn={turn}
           />
-        ),
-      )}
+        );
+        return collapseOrchestratePlan ? (
+          <details
+            key={group.key}
+            className="rounded-surface border border-separator/70 bg-panel/40 px-3 py-1.5"
+          >
+            <summary className="cursor-pointer py-1 text-caption font-medium text-muted-foreground">
+              {i18n.t("collaboration.planCollapsed", { ns: "workbench" })}
+            </summary>
+            <div className="pt-2">{assistantGroup}</div>
+          </details>
+        ) : (
+          assistantGroup
+        );
+      })}
       {/* 引导或问答答案会让用户消息成为尾组；运行提示应接在该消息后，不能依赖历史助手组是否存在。 */}
       {turn.status === "running" &&
       timelineGroups.at(-1)?.type !== "assistant" &&
@@ -234,11 +260,13 @@ export const StoreTurnTimelineSection = memo(function StoreTurnTimelineSection({
           <p>{turn.error}</p>
         </div>
       )}
+      <LazyTurnCollaborationList collaboration={collaboration} onOpenSourceFile={onOpenSourceFile} />
     </section>
   );
 });
 
 export function TaskStoreTimeline({
+  collaboration,
   connected,
   pendingRequestsExternal = false,
   hasOlderHistory = false,
@@ -258,6 +286,7 @@ export function TaskStoreTimeline({
   pendingPrompt,
   searchTarget,
 }: Readonly<{
+  collaboration?: TimelineCollaborationProps;
   pendingRequestsExternal?: boolean;
   connected: boolean;
   hasOlderHistory?: boolean;
@@ -357,26 +386,37 @@ export function TaskStoreTimeline({
   // 搜索定位使用只读历史快照，但分支仍可通过独立的任务请求创建。
   const canFork = connected || searchTarget !== undefined;
   const renderTurn = useCallback(
-    (row: TimelineTurnRow<PendingPrompt>, turnIndex: number) => (
-      <StoreTurnTimelineSection
-        {...(connected && row.isLast && onBuildPlan !== undefined ? { onBuildPlan } : {})}
-        {...(canFork && onForkTask !== undefined ? { onForkTask } : {})}
-        onOpenFileDiff={onOpenFileDiff}
-        onOpenSourceFile={onOpenSourceFile}
-        onReviewFileChanges={onReviewFileChanges}
-        projectId={projectId}
-        store={store}
-        taskId={taskId}
-        turnId={row.id}
-        turnIndex={turnIndex}
-        groupedTurnIds={row.turnIds}
-        hasNextSubmission={row.hasNextSubmission}
-        suppressEmptyRunningStatus={row.pending}
-        {...(row.prompt === undefined ? {} : { pendingPrompt: row.prompt })}
-      />
-    ),
+    (row: TimelineTurnRow<PendingPrompt>, turnIndex: number) => {
+      const turnItems = collaboration?.items.filter(
+        (item) => item.leadTurnId === row.id || row.turnIds.includes(item.leadTurnId),
+      );
+      const turnCollaboration =
+        collaboration && turnItems && turnItems.length > 0
+          ? { ...collaboration, items: turnItems }
+          : undefined;
+      return (
+        <StoreTurnTimelineSection
+          {...(turnCollaboration === undefined ? {} : { collaboration: turnCollaboration })}
+          {...(connected && row.isLast && onBuildPlan !== undefined ? { onBuildPlan } : {})}
+          {...(canFork && onForkTask !== undefined ? { onForkTask } : {})}
+          onOpenFileDiff={onOpenFileDiff}
+          onOpenSourceFile={onOpenSourceFile}
+          onReviewFileChanges={onReviewFileChanges}
+          projectId={projectId}
+          store={store}
+          taskId={taskId}
+          turnId={row.id}
+          turnIndex={turnIndex}
+          groupedTurnIds={row.turnIds}
+          hasNextSubmission={row.hasNextSubmission}
+          suppressEmptyRunningStatus={row.pending}
+          {...(row.prompt === undefined ? {} : { pendingPrompt: row.prompt })}
+        />
+      );
+    },
     [
       canFork,
+      collaboration,
       connected,
       onBuildPlan,
       onForkTask,
@@ -420,33 +460,18 @@ export function TaskStoreTimeline({
         {...(hasVisiblePendingRequest || showPendingSubmission || hasNotices
           ? {
               footer: (
-                <>
-                  {hasNotices ? <StoreTaskNoticeList notices={notices} /> : null}
-                  {hasVisiblePendingRequest ? (
-                    <StorePendingRequestList
-                      connected={connected}
-                      onResolvePendingRequest={onResolvePendingRequest}
-                      store={store}
-                    />
-                  ) : null}
-                  {showPendingSubmission ? (
-                    pendingPrompt !== undefined && !hasSubmittedUser ? (
-                      <PendingPromptDisplay
-                        prompt={pendingPrompt}
-                        startedAt={submissionStartedAt}
-                      />
-                    ) : (
-                      <Message from="assistant">
-                        <TurnProcessingTime
-                          status="running"
-                          completedAt={null}
-                          startedAt={submissionStartedAt}
-                        />
-                        <RunningReplyStatus />
-                      </Message>
-                    )
-                  ) : null}
-                </>
+                <TaskTimelineStoreFooter
+                  connected={connected}
+                  hasNotices={hasNotices}
+                  hasSubmittedUser={hasSubmittedUser}
+                  hasVisiblePendingRequest={hasVisiblePendingRequest}
+                  notices={notices}
+                  onResolvePendingRequest={onResolvePendingRequest}
+                  pendingPrompt={pendingPrompt}
+                  showPendingSubmission={showPendingSubmission}
+                  store={store}
+                  submissionStartedAt={submissionStartedAt}
+                />
               ),
             }
           : {})}

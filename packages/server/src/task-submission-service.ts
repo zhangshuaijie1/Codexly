@@ -85,13 +85,26 @@ export function createMemorySubmissionRepository(capacity: number): TaskSubmissi
   };
 }
 
+export type TaskExecutionOptions =
+  | boolean
+  | Readonly<{
+      readOnlyReview?: boolean;
+      autoApprove?: boolean;
+      subtask?: boolean;
+      systemInstruction?: string;
+      onTaskCreated?: (taskId: string) => Promise<void> | void;
+    }>;
+
 export async function executeTaskSubmission(
   context: ServerRouteContext,
   repository: TaskSubmissionRepository,
   projectId: string,
   key: string,
   input: SubmitTaskRequest,
+  executionOptions: TaskExecutionOptions = false,
 ) {
+  const execOpts =
+    typeof executionOptions === "boolean" ? { readOnlyReview: executionOptions } : executionOptions;
   const runtime = await context.getProjectContext(projectId);
   if (runtime === undefined)
     throw new MutationHttpError("PROJECT_NOT_FOUND", "Project not found", 404);
@@ -157,13 +170,15 @@ export async function executeTaskSubmission(
           throw new MutationHttpError("PROVIDER_ERROR", "ACP prompt is unavailable", 503);
       },
       createTask: () =>
-        input.type !== "review" && (input.engine || workspacePath !== undefined)
+        input.type !== "review" && (input.engine || workspacePath !== undefined || execOpts.subtask)
           ? runtime.provider.startTask({
               ...(input.engine ? { engine: input.engine } : {}),
+              ...(execOpts.subtask ? { subtask: true } : {}),
               ...(workspacePath === undefined ? {} : { workspacePath }),
             })
           : runtime.provider.startTask(),
       prepare: async (taskId) => {
+        if (input.taskId === undefined) await execOpts.onTaskCreated?.(taskId);
         // 新任务或失败恢复直到这里才拿到 ID，也必须覆盖设置和附件准备阶段。
         release ??= await retainTaskExecution(runtime, taskId);
         // ACP 配置由会话持有；旧设置仓储不参与读取或回写，避免覆盖已协商选择。
@@ -190,12 +205,18 @@ export async function executeTaskSubmission(
           return { taskId, turn, checkpoint };
         }
         if (prepared === undefined) throw new Error("Submission input is unavailable");
+        const executionInputFields = {
+          ...(execOpts.readOnlyReview ? { readOnlyReview: true } : {}),
+          ...(execOpts.autoApprove ? { autoApprove: true } : {}),
+          ...(execOpts.systemInstruction ? { systemInstruction: execOpts.systemInstruction } : {}),
+        };
         if (input.type === "acp-prompt") {
           if (!runtime.provider.startConfiguredTurn) throw new Error("ACP prompt is unavailable");
           const sourceId =
             "continuationSourceTaskId" in input ? input.continuationSourceTaskId : undefined;
           const providerInput = {
             ...prepared.providerInput,
+            ...executionInputFields,
             submissionKey: key,
             ...(sourceId === undefined ? {} : { continuationSourceTaskId: sourceId }),
             ...("configOverrides" in input ? { acpConfigOverrides: input.configOverrides } : {}),
@@ -212,7 +233,7 @@ export async function executeTaskSubmission(
         }
         const turn = await runtime.provider.startTurn(
           taskId,
-          prepared.providerInput,
+          { ...prepared.providerInput, ...executionInputFields },
           input.options,
         );
         return { taskId, turn, checkpoint };

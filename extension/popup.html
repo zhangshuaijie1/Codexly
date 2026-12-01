@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Codexly 网页方案同步</title>
+    <style>
+      * { box-sizing: border-box; }
+      body {
+        width: 360px; margin: 0; padding: 14px;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        background: #ffffff; color: #0f172a; font-size: 12px;
+      }
+      .header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+      .title { font-size: 14px; font-weight: 700; }
+      .conn { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #f1f5f9; color: #475569; }
+      .conn.ok { background: #ecfdf5; color: #047857; }
+      .conn.err { background: #fef2f2; color: #dc2626; }
+      .card { border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px; margin-bottom: 10px; }
+      .row { display: flex; gap: 6px; align-items: center; }
+      label { display: block; font-size: 11px; color: #64748b; margin-bottom: 4px; }
+      input, select {
+        width: 100%; height: 30px; padding: 0 8px; border: 1px solid #cbd5e1;
+        border-radius: 6px; font-size: 12px; background: #fff; color: #0f172a;
+      }
+      button {
+        height: 30px; border: none; border-radius: 6px; padding: 0 11px;
+        font-size: 12px; font-weight: 600; cursor: pointer;
+      }
+      .btn-primary { width: 100%; background: #0f172a; color: #fff; margin-top: 8px; }
+      .btn-primary:disabled { opacity: 0.55; cursor: not-allowed; }
+      .btn-muted { background: #f1f5f9; color: #334155; flex-shrink: 0; }
+      .status { margin-top: 6px; font-size: 11px; color: #047857; min-height: 15px; }
+      .status.err { color: #dc2626; }
+      .list-head { font-size: 12px; font-weight: 600; margin-bottom: 6px; color: #334155; }
+      .list { max-height: 220px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+      .item {
+        display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        padding: 7px 9px; border: 1px solid #e2e8f0; border-radius: 8px; background: #f8fafc;
+      }
+      .item-main { min-width: 0; flex: 1; }
+      .item-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .item-meta { font-size: 11px; color: #64748b; margin-top: 2px; }
+      .del { background: transparent; color: #64748b; padding: 0 6px; height: 24px; }
+      .del:hover { color: #dc2626; background: #fee2e2; }
+      .empty { color: #94a3b8; font-size: 11px; padding: 8px 0; text-align: center; }
+    </style>
+  </head>
+  <body>
+    <div class="header">
+      <span class="title">Codexly 网页方案同步</span>
+      <span class="conn" id="connBadge">检测中...</span>
+    </div>
+
+    <div class="card">
+      <label for="serverUrlInput">Codexly 服务地址</label>
+      <div class="row">
+        <input id="serverUrlInput" type="text" placeholder="http://127.0.0.1:3210" />
+        <button class="btn-muted" id="saveUrlBtn" type="button">保存</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <label for="titleInput">当前页面对话标题</label>
+      <input id="titleInput" type="text" placeholder="正在提取当前标签页..." />
+      <label for="modeSelect" style="margin-top: 8px;">提取范围</label>
+      <select id="modeSelect">
+        <option value="all">整段对话</option>
+        <option value="latest">仅最近一轮</option>
+        <option value="selection">当前划选文字</option>
+      </select>
+      <button class="btn-primary" id="pushBtn" type="button">推送到 Codexly（供 @ 引用）</button>
+      <div class="status" id="statusMsg"></div>
+    </div>
+
+    <div class="list-head">已同步的网页方案</div>
+    <div class="list" id="chatList"></div>
+
+    <script src="popup.js"></script>
+  </body>
+</html>

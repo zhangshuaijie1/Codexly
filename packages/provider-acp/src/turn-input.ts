@@ -25,14 +25,18 @@ export async function createAcpPrompt(
     throw new Error("当前 ACP 输入不支持旧技能或结构化输出设置");
   if (input.images.length && !capabilities.image) throw new Error("ACP agent 不支持图片输入");
   if (input.images.length > MAX_AGENT_IMAGES) throw new Error("图片数量超过预算");
+  const systemInstruction = input.systemInstruction?.trim() ?? "";
   const textBytes =
+    Buffer.byteLength(systemInstruction) +
     Buffer.byteLength(input.text) +
     input.textAttachments.reduce(
       (sum, a) => sum + Buffer.byteLength(a.text) + Buffer.byteLength(a.name),
       0,
     );
   if (textBytes > MAX_AGENT_TEXT_BYTES) throw new Error("文本输入超过预算");
-  const prompt: ContentBlock[] = input.text ? [{ type: "text", text: input.text }] : [];
+  const prompt: ContentBlock[] = [];
+  if (systemInstruction) prompt.push({ type: "text", text: systemInstruction });
+  if (input.text) prompt.push({ type: "text", text: input.text });
   for (const attachment of input.textAttachments)
     prompt.push({ type: "text", text: `${attachment.name}\n${attachment.text}` });
   let imageBytes = 0;

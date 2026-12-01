@@ -455,3 +455,29 @@ test("移除清理私有运行时但不删除本机命令，重新检测不会�
   await catalog.install("acp-gemini");
   expect((await catalog.command("acp-gemini", true)).command).not.toBe(native);
 });
+
+test("托管 Node Agent 找不到旧路径 node.exe 时自动回退到当前 Node，非 node 自定义命令保持不变", async () => {
+  const { path } = await fixture();
+  const missingNode = join(
+    path,
+    "runtime",
+    "node",
+    ...(process.platform === "win32" ? ["node.exe"] : ["bin", "node"]),
+  );
+  const catalog = new AcpAgentCatalog(path, {
+    install: () => Promise.resolve({ command: missingNode, args: ["cli.js"] }),
+  });
+  await catalog.list();
+  await catalog.install("codex");
+  expect((await catalog.command("codex", true)).command).toBe(process.execPath);
+
+  const missingCustom = join(path, "custom-agent");
+  await catalog.configure({
+    engine: "codex",
+    name: "Custom Codex",
+    command: missingCustom,
+    args: [],
+    enabled: false,
+  });
+  expect((await catalog.command("codex", true)).command).toBe(missingCustom);
+});

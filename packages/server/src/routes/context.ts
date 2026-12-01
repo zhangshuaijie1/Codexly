@@ -20,6 +20,7 @@ import type {
   WorkbenchPetProvider,
 } from "@codexly/core";
 import type {
+  AcpConfigValues,
   AppInfoResponse,
   AppInfoQuery,
   AppUpdateProgressResponse,
@@ -33,6 +34,9 @@ import type {
   AgentPromptInput,
   AgentTask,
   AgentTaskSettings,
+  AgentTurn,
+  AgentTurnOptions,
+  CollaborationReviewerSelection,
   CommitProjectChangesRequest,
   PushProjectCommitsRequest,
   PushProjectCommitsResponse,
@@ -58,8 +62,10 @@ import type {
   ProjectGitWorktreePage,
   ProjectSourceFile,
   RenameProjectFileResponse,
+  SubmitTaskRequest,
   SwitchProjectBranchRequest,
   SwitchProjectWorktreeRequest,
+  TaskCollaboration,
 } from "@codexly/protocol";
 
 import type { AgentEventStream } from "../agent-event-stream.js";
@@ -123,8 +129,29 @@ export type TaskStartRecovery = Readonly<{
   task: AgentTask;
 }>;
 
+export interface TaskCollaborationCoordinator {
+  validateStart(projectId: string, request: SubmitTaskRequest): Promise<void>;
+  leadSystemInstruction(
+    request: SubmitTaskRequest,
+  ): { readOnlyReview: boolean; systemInstruction?: string } | undefined;
+  validateReviewer(reviewer: CollaborationReviewerSelection): Promise<void>;
+  attachLeadSubmission(params: {
+    projectId: string;
+    taskId: string;
+    leadEngine: AgentEngine;
+    leadTurn: AgentTurn;
+    options?: AgentTurnOptions;
+    configValues?: AcpConfigValues;
+    prompt: string;
+    reviewer: CollaborationReviewerSelection;
+    workspacePath?: string;
+    leadSelection?: { model: string; reasoningEffort: string };
+  }): Promise<TaskCollaboration>;
+}
+
 export interface ServerRouteContext {
   readonly localCatalogStore?: LocalCatalogStore | undefined;
+  readonly collaboration?: TaskCollaborationCoordinator | undefined;
   readonly websocketLifecycle: WebSocketLifecycle;
   readonly workbenchChanges: WorkbenchChanges;
   readonly projectTodoRepository?: ProjectTodoRepository;

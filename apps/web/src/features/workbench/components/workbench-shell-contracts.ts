@@ -9,6 +9,7 @@ export type SubmittedPromptState = Readonly<{
 
 export type WorkbenchShellProps = Readonly<{
   board?: boolean;
+  extensionSection?: string;
   projectId: string;
   scheduled?: boolean;
   taskId?: string;

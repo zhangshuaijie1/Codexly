@@ -18,6 +18,7 @@ import type { useWorkbenchShellController } from "./workbench-shell-controller.j
 
 export function WorkbenchShellHeader({
   board,
+  extensionSection,
   context,
   projectId,
   scheduled,
@@ -25,6 +26,7 @@ export function WorkbenchShellHeader({
   temporary,
 }: Readonly<{
   board: boolean;
+  extensionSection?: string;
   context: ReturnType<typeof useWorkbenchShellController>;
   projectId: string;
   scheduled: boolean;
@@ -50,8 +52,14 @@ export function WorkbenchShellHeader({
     title,
   } = context;
   const sidebarOpen = pane?.sidebarOpen ?? ownSidebarOpen;
-  const utilityView = board || scheduled;
-  const heading = scheduled ? t("scheduledTasks.title") : board ? t("taskBoard.title") : title;
+  const utilityView = board || scheduled || extensionSection !== undefined;
+  const heading = extensionSection !== undefined
+    ? t("skillsMarket.title")
+    : scheduled
+      ? t("scheduledTasks.title")
+      : board
+        ? t("taskBoard.title")
+        : title;
   return (
     <header className="workbench-pane-header flex h-workbench-header shrink-0 items-center justify-between gap-3 bg-content px-2.5 shadow-toolbar sm:px-3">
       <div className="flex min-w-0 items-center gap-2">

@@ -1,4 +1,12 @@
-import { Braces, Folder, GitBranch, History, PanelRight, type LucideIcon } from "lucide-react";
+import {
+  Braces,
+  Folder,
+  GitBranch,
+  History,
+  PanelRight,
+  ShieldCheck,
+  type LucideIcon,
+} from "lucide-react";
 import { useContext, type RefObject } from "react";
 import { Button } from "./button.js";
 import { useSplitInspector } from "./split-inspector.js";
@@ -9,6 +17,7 @@ export const workbenchInspectorTabIcons = {
   project: Folder,
   changes: GitBranch,
   context: Braces,
+  reviews: ShieldCheck,
   history: History,
 } as const;
 

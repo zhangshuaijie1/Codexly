@@ -17,6 +17,7 @@ import type { TaskRuntimeView } from "../../conversation/runtime/use-task-runtim
 import type { AgentFileChange } from "../../diff/file-change.js";
 import type { PendingRequestResolution } from "./pending-request.js";
 import type { ForkTaskAction } from "./task-timeline-contracts.js";
+import type { TimelineCollaborationProps } from "./task-collaboration-queries.js";
 
 import { EmptyTimeline, TimelineState } from "./task-timeline-status.js";
 import { TurnProcessingTime } from "./task-timeline-status.js";
@@ -35,6 +36,7 @@ const HistoryTaskTimeline = lazy(() =>
 type BuildPlanAction = () => Promise<boolean>;
 
 type TaskTimelineCommonProps = Readonly<{
+  collaboration?: TimelineCollaborationProps;
   pendingRequestsExternal?: boolean;
   onBuildPlan?: BuildPlanAction;
   onForkTask?: ForkTaskAction;
@@ -180,6 +182,7 @@ export function TaskTimeline(props: TaskTimelineProps) {
       {...(projectRootPath === undefined ? {} : { rootPath: projectRootPath })}
     >
       <ActiveTaskTimeline
+        {...(props.collaboration === undefined ? {} : { collaboration: props.collaboration })}
         pendingRequestsExternal={pendingRequestsExternal}
         onOpenFileDiff={onOpenFileDiff ?? ignoreFileChange}
         onOpenSourceFile={onOpenSourceFile ?? ignoreSourceFile}
@@ -199,6 +202,7 @@ export function TaskTimeline(props: TaskTimelineProps) {
 }
 
 function ActiveTaskTimeline({
+  collaboration,
   pendingRequestsExternal,
   onBuildPlan,
   onForkTask,
@@ -213,6 +217,7 @@ function ActiveTaskTimeline({
   submissionTurnId,
   startingSnapshot,
 }: Readonly<{
+  collaboration?: TimelineCollaborationProps;
   pendingRequestsExternal: boolean;
   onResolvePendingRequest: (
     request: PendingRequest,
@@ -265,6 +270,7 @@ function ActiveTaskTimeline({
         reconnecting={runtime.connectionState === "reconnecting"}
       />
       <TaskStoreTimeline
+        {...(collaboration === undefined ? {} : { collaboration })}
         pendingRequestsExternal={pendingRequestsExternal}
         connected={runtime.connectionState === "connected"}
         hasOlderHistory={runtime.hasOlderHistory}

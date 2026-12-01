@@ -77,12 +77,19 @@ export function WorkbenchShellInspector({
     );
     return pane !== null && inspector?.target != null ? createPortal(rail, inspector.target) : rail;
   }
+  const inspectorCollaboration = {
+    ...context.collaboration.timelineProps,
+    onRevise: (prompt: string) => {
+      composerRef.current?.insertFollowup(prompt);
+    },
+  };
   const cancelBackground = taskId
     ? client.cancelAcpBackground?.bind(client, projectId, taskId)
     : undefined;
   const content = (
     <WorkbenchInspector
       {...(cancelBackground ? { onCancelAcpBackground: cancelBackground } : {})}
+      collaboration={inspectorCollaboration}
       backgroundTerminals={backgroundTerminals.terminals}
       backgroundTerminalsError={backgroundTerminals.error}
       backgroundTerminalsPending={backgroundTerminals.isPending}

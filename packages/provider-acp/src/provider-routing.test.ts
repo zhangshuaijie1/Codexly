@@ -7,7 +7,7 @@ import { AcpConnection } from "./connection.js";
 import { AcpSettingsStore } from "./settings-store.js";
 import { AcpProviderRouting } from "./provider-routing.js";
 
-async function fixture(enabled = true) {
+async function fixture(enabled = true, supported: string[] = ["openai"]) {
   const root = await mkdtemp(join(tmpdir(), "acp-routing-"));
   const a = new TransformStream<acp.AnyMessage, acp.AnyMessage>();
   const b = new TransformStream<acp.AnyMessage, acp.AnyMessage>();
@@ -30,8 +30,8 @@ async function fixture(enabled = true) {
     }))
     .onRequest(acp.methods.agent.providers.list, () => ({
       providers: [
-        { providerId: "main", required: true, supported: ["openai"], current: null },
-        { providerId: "gateway", required: false, supported: ["openai"], current },
+        { providerId: "main", required: true, supported, current: null },
+        { providerId: "gateway", required: false, supported, current },
       ],
     }))
     .onRequest(acp.methods.agent.providers.set, set)
@@ -142,6 +142,68 @@ it("表单密钥留空优先保留已保存凭据，没有应用凭据时复用�
     expect(f.set.mock.calls.at(-1)?.[0].params.headers).toEqual({
       Authorization: "Bearer replaced-key",
     });
+  } finally {
+    await f.close();
+  }
+});
+
+it("Claude 配置与本机原生 Anthropic 一致时跳过 providers/set 并清理覆盖，不同配置仍下发", async () => {
+  const f = await fixture(true, ["anthropic", "openai"]);
+  try {
+    const nativeConfig = {
+      apiType: "anthropic",
+      baseUrl: "https://api.deepseek.com/anthropic",
+      headers: { Authorization: "Bearer native-key" },
+    };
+    const routing = new AcpProviderRouting("claude", f.store, () => Promise.resolve(nativeConfig));
+
+    await routing.configure(f.connection, {
+      providerId: "gateway",
+      apiType: "anthropic",
+      baseUrl: "https://api.deepseek.com/anthropic/",
+    });
+    expect(f.set).not.toHaveBeenCalled();
+    expect(f.disable).toHaveBeenCalledOnce();
+    expect((await f.store.read("claude")).providers).toEqual({});
+
+    await routing.configure(f.connection, {
+      providerId: "gateway",
+      apiType: "anthropic",
+      baseUrl: "https://api.deepseek.com/anthropic",
+      headers: { Authorization: "Bearer native-key" },
+    });
+    expect(f.set).not.toHaveBeenCalled();
+
+    // 磁盘已有与原生一致的历史覆盖条目时，restore 应直接跳过 providers/set。
+    await f.store.update("claude", (current) => ({
+      ...current,
+      providers: {
+        gateway: {
+          providerId: "gateway",
+          apiType: "anthropic",
+          baseUrl: "https://api.deepseek.com/anthropic",
+          headers: { authorization: "Bearer native-key" },
+        },
+      },
+      disabledProviders: [],
+    }));
+    await new AcpProviderRouting("claude", f.store, () => Promise.resolve(nativeConfig)).restore(
+      f.connection,
+    );
+    expect(f.set).not.toHaveBeenCalled();
+
+    // 网关地址或密钥不同时仍应正常调用 providers/set。
+    await routing.configure(f.connection, {
+      providerId: "gateway",
+      apiType: "anthropic",
+      baseUrl: "https://other.gateway.example/anthropic",
+      headers: { Authorization: "Bearer custom-key" },
+    });
+    expect(f.set).toHaveBeenCalledOnce();
+    await new AcpProviderRouting("claude", f.store, () => Promise.resolve(nativeConfig)).restore(
+      f.connection,
+    );
+    expect(f.set).toHaveBeenCalledTimes(2);
   } finally {
     await f.close();
   }

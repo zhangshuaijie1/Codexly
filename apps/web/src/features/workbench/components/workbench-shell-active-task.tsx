@@ -30,11 +30,13 @@ import type { AgentFileChange } from "../../diff/file-change.js";
 import type { CodexlyWorkbenchClient } from "../../projects/project-queries.js";
 import type { PendingRequestResolution } from "./pending-request.js";
 import { TaskTimeline } from "./task-timeline.js";
+import type { TimelineCollaborationProps } from "./task-collaboration-queries.js";
 import type { PendingPrompt } from "./pending-prompt.js";
 import { WorkbenchComposer, type WorkbenchComposerHandle } from "./workbench-composer.js";
 import { useSubmissionStartedAt, type SubmittedPromptState } from "./workbench-shell-runtime.js";
 
 export const ActiveTaskWorkbench = memo(function ActiveTaskWorkbench({
+  collaboration,
   capabilities,
   client,
   composerRef,
@@ -70,6 +72,7 @@ export const ActiveTaskWorkbench = memo(function ActiveTaskWorkbench({
   onReviewFileChanges,
 }: Readonly<{
   capabilities: AgentCapabilities | undefined;
+  collaboration?: TimelineCollaborationProps;
   client: CodexlyWorkbenchClient;
   composerRef: RefObject<WorkbenchComposerHandle | null>;
   fallbackSettings: AgentTaskSettings;
@@ -194,6 +197,7 @@ export const ActiveTaskWorkbench = memo(function ActiveTaskWorkbench({
     <MessageEditProvider onEdit={editMessage}>
       <MessageFollowupProvider onSelect={selectFollowup}>
         <TaskTimeline
+          {...(collaboration === undefined ? {} : { collaboration })}
           pendingRequestsExternal
           onBuildPlan={() => composerRef.current?.buildPlan() ?? Promise.resolve(false)}
           {...(capabilities?.tasks.fork === true ? { onForkTask: forkTask } : {})}

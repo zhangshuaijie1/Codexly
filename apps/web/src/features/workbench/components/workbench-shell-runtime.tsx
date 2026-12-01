@@ -43,6 +43,7 @@ import { useProjectGitStatusRefresh } from "../hooks/use-project-git-status-refr
 import type { SidebarSettingsSection } from "./project-sidebar-actions.js";
 import { deriveProjectSidebarConnectionState } from "./project-sidebar.js";
 import { getProjectFileManagerApp } from "./project-open-menu.js";
+import { useTaskCollaborations } from "./task-collaboration-queries.js";
 import { collectSubagents, type SubagentSelection } from "./subagent.js";
 import type { WorkbenchInspectorTab } from "./workbench-inspector.js";
 import type { InspectorDocument } from "./workbench-inspector-documents.js";
@@ -313,14 +314,7 @@ export function useWorkbenchShellRuntime({
     projectId: string;
     selection: SubagentSelection;
   } | null>(null);
-  const setSelectedRootId = useCallback(
-    (rootId: string) => {
-      setSelectedProjectRoot(projectId, rootId);
-      // 根切换后文件标签按新根隔离，避免相同相对路径指向旧文件。
-    },
-    [projectId, setSelectedProjectRoot],
-  );
-
+  const setSelectedRootId = useCallback((rootId: string) => { setSelectedProjectRoot(projectId, rootId); }, [projectId, setSelectedProjectRoot]);
   const gitStatusDetailsQuery = useQuery(
     projectGitDetailedStatusQueryOptions(
       projectId,
@@ -335,12 +329,7 @@ export function useWorkbenchShellRuntime({
       client,
     ),
   );
-  const setInspectorTab = useCallback(
-    (tab: WorkbenchInspectorTab) => {
-      setInspectorTabState({ scopeKey: inspectorScopeKey, tab });
-    },
-    [inspectorScopeKey],
-  );
+  const setInspectorTab = useCallback((tab: WorkbenchInspectorTab) => { setInspectorTabState({ scopeKey: inspectorScopeKey, tab }); }, [inspectorScopeKey]);
   const openDocument = documentWorkspace.open;
   const openInspectorDocument = useCallback(
     (document: InspectorDocument) => {
@@ -402,6 +391,13 @@ export function useWorkbenchShellRuntime({
             )?.status ?? subagentDialogSelection.selection.status,
         }
       : null;
+  const collaboration = useTaskCollaborations(client, projectId, taskId, {
+    active: !workspaceOnly && paneActive,
+    isTaskRunning,
+    scopeKey: inspectorScopeKey,
+    setInspectorTabState,
+    setInspectorOpen,
+  });
   return {
     access,
     activeTaskRenameLockRef,
@@ -413,6 +409,7 @@ export function useWorkbenchShellRuntime({
     capabilities,
     client,
     codexEnabled,
+    collaboration,
     error,
     expandedFileTreePaths,
     getNewChatSubmissionStartedAt,

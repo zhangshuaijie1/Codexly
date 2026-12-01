@@ -8,7 +8,8 @@ import type { FastifyPluginCallback, FastifySchema, FastifySchemaCompiler } from
 import { Type, type TSchema } from "@sinclair/typebox";
 import { Value } from "@sinclair/typebox/value";
 import { executeTaskSubmission } from "../task-submission-service.js";
-import type { ServerRouteContext } from "./context.js";
+import { prepareOrchestrateLeadSubmission } from "../task-collaboration-prompts.js";
+import { MutationHttpError, type ServerRouteContext } from "./context.js";
 
 // 联合类型不能让 AJV 在尝试其他分支时删除字段；保持原始输入再进行严格校验。
 const validatorCompiler: FastifySchemaCompiler<FastifySchema> =
@@ -47,18 +48,99 @@ export const registerSubmissionRoutes: FastifyPluginCallback<ServerRouteContext>
       },
     },
     async (request, reply) => {
+      const collaborationInput =
+        request.body.type !== "review" ? request.body.collaboration : undefined;
+      if (collaborationInput !== undefined) {
+        if (!context.collaboration) {
+          throw new MutationHttpError("INVALID_REQUEST", "Task collaboration is unavailable", 400);
+        }
+        await context.collaboration.validateStart(request.params.projectId, request.body);
+      }
       const result = await context.runIdempotent(
         ["submit-task", request.params.projectId],
         request.headers["idempotency-key"],
         request.body,
-        () =>
-          executeTaskSubmission(
+        async () => {
+          const orchestrating =
+            collaborationInput?.reviewer.mode === "orchestrate"
+              ? prepareOrchestrateLeadSubmission(request.body)
+              : undefined;
+          const submitted = await executeTaskSubmission(
             context,
             context.submissionRepository,
             request.params.projectId,
             request.headers["idempotency-key"],
-            request.body,
-          ),
+            orchestrating ? orchestrating.submission : request.body,
+            orchestrating
+              ? {
+                  readOnlyReview: orchestrating.readOnlyReview,
+                  ...(orchestrating.systemInstruction
+                    ? { systemInstruction: orchestrating.systemInstruction }
+                    : {}),
+                }
+              : false,
+          );
+          if (
+            request.body.type === "review" ||
+            collaborationInput === undefined ||
+            !context.collaboration
+          ) {
+            return submitted;
+          }
+          const reviewerSelection = collaborationInput.reviewer;
+          const reviewer = {
+            engine: reviewerSelection.engine ?? "codex",
+            model: reviewerSelection.model,
+            reasoningEffort: reviewerSelection.reasoningEffort,
+            ...(reviewerSelection.configValues === undefined
+              ? {}
+              : { configValues: reviewerSelection.configValues }),
+            ...(reviewerSelection.mode === undefined ? {} : { mode: reviewerSelection.mode }),
+            ...(reviewerSelection.autoExecute === undefined
+              ? {}
+              : { autoExecute: reviewerSelection.autoExecute }),
+            ...(reviewerSelection.autoVerify === undefined
+              ? {}
+              : { autoVerify: reviewerSelection.autoVerify }),
+            ...(reviewerSelection.maxRounds === undefined
+              ? {}
+              : { maxRounds: reviewerSelection.maxRounds }),
+          };
+          const configValues =
+            request.body.type === "acp-prompt"
+              ? ("initialConfig" in request.body && request.body.initialConfig
+                  ? request.body.initialConfig
+                  : "configOverrides" in request.body
+                    ? request.body.configOverrides
+                    : undefined)
+              : undefined;
+          const collaboration = await context.collaboration.attachLeadSubmission({
+            projectId: request.params.projectId,
+            taskId: submitted.taskId,
+            leadEngine:
+              request.body.engine ?? submitted.createdTask?.engine ?? collaborationInput.lead.engine ?? "codex",
+            leadTurn: submitted.turn,
+            ...(request.body.type === "prompt"
+              ? {
+                  options:
+                    orchestrating?.submission.type === "prompt"
+                      ? orchestrating.submission.options
+                      : request.body.options,
+                }
+              : {}),
+            ...(configValues === undefined ? {} : { configValues }),
+            prompt: orchestrating?.rawPrompt ?? request.body.input.text,
+            reviewer,
+            leadSelection: {
+              model: collaborationInput.lead.model,
+              reasoningEffort: collaborationInput.lead.reasoningEffort,
+            },
+            ...(request.body.workspacePath === undefined
+              ? {}
+              : { workspacePath: request.body.workspacePath }),
+          });
+          return { ...submitted, collaboration };
+        },
       );
       return reply.code(201).send(result);
     },

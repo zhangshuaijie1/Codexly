@@ -2,8 +2,11 @@ import { homedir } from "node:os";
 import { join, resolve, win32, posix } from "node:path";
 
 /** 应用数据与引擎配置分离；CODEX_HOME 仅用于发现旧数据，不再改变新目录。 */
-export function appStorageDirectory(home = homedir()): string {
-  return join(home, ".codexly");
+export function appStorageDirectory(home?: string): string {
+  if (home !== undefined) return join(home, ".codexly");
+  const override =
+    nonempty(process.env["CODEXLY_APP_DATA_DIR"]) ?? nonempty(process.env["CODEXLY_HOME"]);
+  return override ? resolve(override) : join(homedir(), ".codexly");
 }
 
 function nonempty(value: string | undefined): string | undefined {

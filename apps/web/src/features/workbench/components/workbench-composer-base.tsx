@@ -120,6 +120,8 @@ export function WorkbenchComposerBase({
     composerController,
     composerScope,
     contextUsage,
+    conversationSearchPending,
+    conversationSearchResults,
     draftInputDisabled,
     filteredCommands,
     filteredSkills,
@@ -140,6 +142,7 @@ export function WorkbenchComposerBase({
     routeScope,
     selectedModel,
     selectedReasoningEffort,
+    selectConversationReference,
     selectFileReference,
     setActiveCommandIndex,
     setAttachmentPickerKind,
@@ -368,6 +371,8 @@ export function WorkbenchComposerBase({
       commandSurfaceRef={commandSurfaceRef}
       composerMode={composerMode}
       composerScope={composerScope}
+      conversationSearchPending={conversationSearchPending}
+      conversationSearchResults={conversationSearchResults}
       contextUsage={contextUsage}
       {...(workspace === undefined ? {} : { workspace })}
       creatingBranch={branchMutation.creatingBranch}
@@ -388,26 +393,14 @@ export function WorkbenchComposerBase({
       hasComposerInput={hasComposerInput}
       isSubmitting={isSubmitting}
       menuItemCount={menuItemCount}
-      moveQueuedPrompt={(queuedPromptId, offset) => {
-        void composerQueue.moveQueuedPrompt(queuedPromptId, offset).catch(setMutationError);
-      }}
+      moveQueuedPrompt={(queuedPromptId, offset) => { void composerQueue.moveQueuedPrompt(queuedPromptId, offset).catch(setMutationError); }}
       models={models}
       modelsPending={modelsPending}
-      editQueuedPrompt={(queuedPrompt) => {
-        void composerQueue.editQueuedPrompt(queuedPrompt).catch(setMutationError);
-      }}
-      onComposerModeRemove={() => {
-        setComposerModeState(undefined);
-      }}
-      onProjectTodoDelete={(todoId) => {
-        void todoEditing.remove(todoId);
-      }}
-      onProjectTodoRestore={(todoId) => {
-        todoEditing.restore(todoId, clearComposerInput);
-      }}
-      onProjectTodoSave={() => {
-        void todoActions.save();
-      }}
+      editQueuedPrompt={(queuedPrompt) => { void composerQueue.editQueuedPrompt(queuedPrompt).catch(setMutationError); }}
+      onComposerModeRemove={() => { setComposerModeState(undefined); }}
+      onProjectTodoDelete={(todoId) => { void todoEditing.remove(todoId); }}
+      onProjectTodoRestore={(todoId) => { todoEditing.restore(todoId, clearComposerInput); }}
+      onProjectTodoSave={() => { void todoActions.save(); }}
       onAttachmentsChange={(files) => {
         handleAttachmentsChange(files);
         todoEditing.discardIfEmpty(files.length > 0 || !isPromptSkillContentEmpty(promptContent));
@@ -439,6 +432,7 @@ export function WorkbenchComposerBase({
       onPromptHistoryNavigate={navigatePromptHistory}
       onSelectActiveCommand={selectActiveCommandItem}
       onSelectAttachmentKind={setAttachmentPickerKind}
+      onSelectConversationReference={selectConversationReference}
       onSelectFileReference={selectFileReference}
       onSelectSkill={selectSkill}
       onSettingsChange={updateSettings}

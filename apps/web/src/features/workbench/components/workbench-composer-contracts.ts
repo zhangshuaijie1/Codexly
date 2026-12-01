@@ -17,6 +17,7 @@ import type {
   AgentTurn,
   AgentTurnOptions,
   EventCheckpoint,
+  ExternalChatSummary,
   ProjectGitStatus,
   ProjectFileSearchEntry,
   ProjectRoot,
@@ -73,6 +74,10 @@ export type WorkbenchComposerHandle = Readonly<{
   hasDraftChanges?: () => boolean;
 }>;
 
+export type MentionConversationItem =
+  | Readonly<{ kind: "task"; task: AgentTask }>
+  | Readonly<{ kind: "external"; chat: ExternalChatSummary }>;
+
 export type WorkbenchComposerProps = Readonly<{
   acp?: Readonly<{
     availableCommands?: readonly AcpAvailableCommand[];
@@ -104,7 +109,7 @@ export type WorkbenchComposerProps = Readonly<{
       options?: Readonly<{ signal?: AbortSignal }>,
     ) => Promise<{ text: string }>;
   } & Partial<AcpSessionClient & AcpDraftClient> &
-    Partial<Pick<CodexlyClient, "readTask">> &
+    Partial<Pick<CodexlyClient, "listExternalChats" | "listTasks" | "readExternalChat" | "readTask">> &
     CodexlyMutationClient &
     Pick<
       CodexlyGitMutationClient,

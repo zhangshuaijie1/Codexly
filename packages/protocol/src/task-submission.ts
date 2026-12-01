@@ -6,6 +6,7 @@ import { AgentTurnOptionsSchema } from "./project-settings.js";
 import { EventCheckpointSchema } from "./event-checkpoint.js";
 import { ProjectRootPathSchema } from "./project-root.js";
 import { AgentEngineSchema } from "./agent-engine.js";
+import { StartTaskCollaborationSchema, TaskCollaborationSchema } from "./task-collaboration.js";
 
 const acpFirstPromptFields = {
   type: Type.Literal("acp-prompt"),
@@ -14,6 +15,7 @@ const acpFirstPromptFields = {
   input: AgentPromptInputSchema,
   taskId: Type.Optional(Type.Never()),
   recoveryKey: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
+  collaboration: Type.Optional(StartTaskCollaborationSchema),
 };
 
 export const SubmitTaskRequestSchema = Type.Union([
@@ -53,6 +55,7 @@ export const SubmitTaskRequestSchema = Type.Union([
       taskId: Type.Optional(Type.String({ minLength: 1 })),
       input: AgentPromptInputSchema,
       configOverrides: Type.Optional(AcpConfigValuesSchema),
+      collaboration: Type.Optional(StartTaskCollaborationSchema),
     },
     { additionalProperties: false },
   ),
@@ -64,6 +67,7 @@ export const SubmitTaskRequestSchema = Type.Union([
       taskId: Type.Optional(Type.String({ minLength: 1 })),
       input: AgentPromptInputSchema,
       options: AgentTurnOptionsSchema,
+      collaboration: Type.Optional(StartTaskCollaborationSchema),
     },
     { additionalProperties: false },
   ),
@@ -84,6 +88,7 @@ export const SubmitTaskResponseSchema = Type.Object(
     taskId: Type.String({ minLength: 1 }),
     turn: AgentTurnSchema,
     checkpoint: EventCheckpointSchema,
+    collaboration: Type.Optional(TaskCollaborationSchema),
   },
   { additionalProperties: false },
 );

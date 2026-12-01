@@ -19,8 +19,11 @@ import {
 } from "./model-selector.js";
 
 import { AcpComposerSettingsContext } from "./acp-composer-settings.js";
+import { useEnsureAcpPreview } from "./acp-preview-cache.js";
 type SelectOption = Extract<AcpConfigOption, { type: "select" }>;
 const isModel = (option: AcpConfigOption) => option.category === "model" || option.id === "model";
+const hasModelOption = (list?: readonly AcpConfigOption[]) =>
+  list?.some((option) => isModel(option) && option.type === "select") === true;
 const isThinking = (option: AcpConfigOption) =>
   option.category === "thought_level" ||
   /^(thinking|reasoning_effort|thought_level)$/.test(option.id);
@@ -86,8 +89,10 @@ export function AcpModelSelector(props: AcpModelSelectorProps) {
   const { engine, options, disabled, error, locked, language = "zh-CN" } = props;
   const zh = language === "zh-CN";
   const configure = useContext(AcpComposerSettingsContext);
+  const ensurePreview = useEnsureAcpPreview();
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<string>(engine);
+  const [retrying, setRetrying] = useState<AgentEngine>();
   const [favorites, setFavorites] = useState(readFavorites);
   const [remote, setRemote] = useState<{
     engine: AgentEngine;
@@ -122,17 +127,40 @@ export function AcpModelSelector(props: AcpModelSelectorProps) {
       toast.dismiss(id);
     };
   }, [engine, error]);
+  const target = tab === "favorites" ? engine : (tab as AgentEngine);
+  const catalogOptions = props.catalog?.[target]?.configOptions;
+  const targetHasCatalogModels = tab !== "favorites" && hasModelOption(catalogOptions);
+  const targetOptions =
+    target === engine
+      ? options
+      : targetHasCatalogModels
+        ? catalogOptions
+        : remote?.engine === target
+          ? remote.options
+          : props.catalog
+            ? (catalogOptions ?? [])
+            : undefined;
+  const hasCatalog = props.catalog !== undefined;
+  const targetAllowed = tab !== "favorites" && engines.includes(target);
+  const targetHasModels = tab !== "favorites" && hasModelOption(targetOptions);
   const load = props.loadOptions;
   useEffect(() => {
-    if (
-      !open ||
-      tab === "favorites" ||
-      tab === engine ||
-      !engines.includes(tab as AgentEngine) ||
-      !load
-    )
-      return;
-    const target = tab as AgentEngine;
+    if (!open || !targetAllowed || targetHasModels) return;
+    if (hasCatalog) {
+      const pending = ensurePreview(target);
+      if (pending) {
+        let active = true;
+        setRetrying(target);
+        void pending.finally(() => {
+          if (active) setRetrying((current) => (current === target ? undefined : current));
+        });
+        return () => {
+          active = false;
+          setRetrying((current) => (current === target ? undefined : current));
+        };
+      }
+    }
+    if (target === engine || !load || targetHasCatalogModels) return;
     const controller = new AbortController();
     setRemote({ engine: target });
     void load(target, controller.signal).then(
@@ -149,21 +177,22 @@ export function AcpModelSelector(props: AcpModelSelectorProps) {
     return () => {
       controller.abort();
     };
-  }, [open, tab, engine, load]);
+  }, [
+    open,
+    targetAllowed,
+    target,
+    engine,
+    hasCatalog,
+    targetHasModels,
+    targetHasCatalogModels,
+    load,
+    ensurePreview,
+  ]);
   const model = options.find(
     (option): option is SelectOption => isModel(option) && option.type === "select",
   );
   const selected =
     choices(model).find((item) => item.value === model?.currentValue)?.name ?? model?.currentValue;
-  const target = tab === "favorites" ? engine : (tab as AgentEngine);
-  const targetOptions =
-    target === engine
-      ? options
-      : props.catalog
-        ? (props.catalog[target]?.configOptions ?? [])
-        : remote?.engine === target
-          ? remote.options
-          : undefined;
   const targetModel = targetOptions?.find(
     (option): option is SelectOption => isModel(option) && option.type === "select",
   );
@@ -211,7 +240,10 @@ export function AcpModelSelector(props: AcpModelSelectorProps) {
   const failure = target === engine ? error : remote?.engine === target ? remote.error : undefined;
   const loading =
     tab !== "favorites" &&
-    (target === engine ? props.loadingCurrent === true : targetOptions === undefined && !failure);
+    (retrying === target ||
+      (target === engine
+        ? props.loadingCurrent === true
+        : targetOptions === undefined && !failure));
   // 草稿正在读取当前 Agent 时，只锁住该 Agent。其他标签的结果可以立即选中。
   const selectionDisabled = (entryEngine: AgentEngine) =>
     disabled && (!props.loadingCurrent || entryEngine === engine);

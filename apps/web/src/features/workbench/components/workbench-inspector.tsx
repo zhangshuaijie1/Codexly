@@ -24,6 +24,7 @@ import { lazy, Suspense, useMemo } from "react";
 import { Tabs } from "radix-ui";
 
 import { i18n, useTranslation } from "../../../i18n/i18n.js";
+import type { TimelineCollaborationProps } from "./task-collaboration-queries.js";
 import type { AgentFileChange } from "../../diff/file-change.js";
 import { Button } from "../../../shared/components/core/button.js";
 import {
@@ -59,6 +60,12 @@ import {
 
 const emptyExpandedFileTreePaths = new Set<string>();
 const emptyFileChangesByPath = new Map<string, AgentFileChange>();
+const emptyCollaboration = { items: [] };
+
+const LazyWorkbenchInspectorReviews = lazy(async () => {
+  const module = await import("./workbench-inspector-reviews.js");
+  return { default: module.WorkbenchInspectorReviews };
+});
 
 // 次级 Git 面板只在用户首次选择对应标签时下载和执行。
 const LazyGitHistoryPanel = lazy(async () => {
@@ -86,6 +93,7 @@ type WorkbenchInspectorProps = Readonly<{
   gitStatusPending?: boolean;
   gitStatusRefreshing?: boolean;
   gitClient?: CodexlyWorkbenchClient & ThreadMemoryClient;
+  collaboration?: TimelineCollaborationProps;
   mcpServers?: readonly AgentMcpServer[];
   mcpStatusSource?: AgentMcpServerPage["statusSource"];
   mcpObservedAt?: string | null | undefined;
@@ -149,6 +157,7 @@ export function WorkbenchInspector({
   gitStatusPending = false,
   gitStatusRefreshing = false,
   gitClient,
+  collaboration = emptyCollaboration,
   mcpServers = [],
   mcpStatusSource,
   mcpObservedAt,
@@ -410,6 +419,13 @@ export function WorkbenchInspector({
                   }}
                   projectId={projectId}
                   rootPath={projectPath}
+                />
+              </Suspense>
+            ) : activeTab === "reviews" ? (
+              <Suspense fallback={null}>
+                <LazyWorkbenchInspectorReviews
+                  collaboration={collaboration}
+                  onOpenSubagent={onOpenSubagent}
                 />
               </Suspense>
             ) : activeTab === "history" && projectId !== undefined ? (

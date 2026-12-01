@@ -395,6 +395,15 @@
         "DisposableStack": "readonly",
         "SuppressedError": "readonly"
       }
+    },
+    {
+      "files": ["extension/**/*.js"],
+      "env": {
+        "browser": true
+      },
+      "globals": {
+        "chrome": "readonly"
+      }
     }
   ]
 }

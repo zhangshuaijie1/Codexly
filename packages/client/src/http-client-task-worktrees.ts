@@ -4,9 +4,9 @@ import {
 } from "@codexly/protocol";
 
 import { appendQuery, projectPath, type MutationOptions } from "./http-client-transport.js";
-import { EngineHttpClient } from "./http-client-engines.js";
+import { CollaborationHttpClient } from "./http-client-collaboration.js";
 
-export class TaskWorktreeHttpClient extends EngineHttpClient {
+export class TaskWorktreeHttpClient extends CollaborationHttpClient {
   public async createTaskWorktree(
     projectId: string,
     rootPath: string,

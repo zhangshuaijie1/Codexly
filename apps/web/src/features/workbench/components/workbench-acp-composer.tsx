@@ -1,17 +1,33 @@
 import { AgentQuotaControl } from "@codexly/ui/core/agent-quota-control";
 import { AcpActivity } from "@codexly/ui/core/acp-activity";
-import { useMemo } from "react";
+import { useAcpPreviewCatalog } from "@codexly/ui/core/acp-preview-cache";
+import { useSelectedEngines } from "@codexly/ui/core/engine-selection";
+import { useMemo, useState } from "react";
 import { useAcpSessionConfigOptions } from "@codexly/ui/core/use-acp-session";
 import { useAcpSession, type AcpSessionClient } from "@codexly/ui/core/use-acp-session";
 import { AcpComposerLeading, AcpComposerReasoning } from "@codexly/ui/core/acp-model-selector";
 import { useAcpTaskContinuation } from "@codexly/ui/core/acp-task-continuation";
+import type { TaskCollaboration } from "@codexly/protocol";
+import { useQueryClient } from "@tanstack/react-query";
 import { getCurrentLanguage, useTranslation } from "../../../i18n/i18n.js";
+import { ComposerCollaborationControls } from "./composer-collaboration-controls.js";
+import {
+  extractAcpSelectionSummary,
+  readStoredCollaborationState,
+  resolveAcpCollaborationReviewer,
+  writeStoredCollaborationState,
+} from "./composer-collaboration-state.js";
+import { collaborationQueryKey } from "./task-collaboration-queries.js";
 import type { WorkbenchComposerProps } from "./workbench-composer-contracts.js";
 import { WorkbenchComposerBase } from "./workbench-composer-base.js";
 import type { AgentPromptInput } from "@codexly/protocol";
 
 export function WorkbenchAcpComposer(props: WorkbenchComposerProps & { taskId: string }) {
   const { t } = useTranslation("workbench");
+  const queryClient = useQueryClient();
+  const [collaborationState, setCollaborationState] = useState(readStoredCollaborationState);
+  const availableEngines = useSelectedEngines() ?? ["codex", "claude"];
+  const catalog = useAcpPreviewCatalog();
   const client = useMemo<AcpSessionClient>(
     () => ({
       getAcpSessionState: (...args) =>
@@ -71,13 +87,26 @@ export function WorkbenchAcpComposer(props: WorkbenchComposerProps & { taskId: s
       />
     ),
     trailingControls: (
-      <AcpComposerReasoning
-        {...controlConfiguration}
-        label={t("composer.settingsTitle")}
-        onChange={(id, value) => {
-          void changeConfig(id, value);
-        }}
-      />
+      <>
+        <AcpComposerReasoning
+          {...controlConfiguration}
+          label={t("composer.settingsTitle")}
+          onChange={(id, value) => {
+            void changeConfig(id, value);
+          }}
+        />
+        <ComposerCollaborationControls
+          projectId={props.projectId}
+          leadEngine={controlConfiguration.engine}
+          client={props.client}
+          disabled={controlConfiguration.disabled}
+          value={collaborationState}
+          onChange={(next) => {
+            setCollaborationState(next);
+            writeStoredCollaborationState(next);
+          }}
+        />
+      </>
     ),
     leadingControls: (
       <AcpComposerLeading
@@ -93,10 +122,35 @@ export function WorkbenchAcpComposer(props: WorkbenchComposerProps & { taskId: s
     ...(continuation.target ? { confirmContinuation: continuation.confirm } : {}),
     submit: (input: AgentPromptInput, key: string) => {
       const target = continuation.target;
+      const activeLeadEngine = target ?? engine;
+      const reviewer = resolveAcpCollaborationReviewer({
+        state: collaborationState,
+        leadEngine: activeLeadEngine,
+        availableEngines,
+        catalog,
+      }).selection;
+      const cacheCollaboration = (
+        taskIdForCache: string,
+        collab: TaskCollaboration | undefined,
+      ) => {
+        if (!collab) return;
+        queryClient.setQueryData<{
+          collaboration: TaskCollaboration | null;
+          collaborations: TaskCollaboration[];
+        }>(collaborationQueryKey(props.projectId, taskIdForCache), (previous) => {
+          const list = previous?.collaborations ?? [];
+          const next = list.some((item) => item.id === collab.id) ? list : [...list, collab];
+          return { collaboration: collab, collaborations: next };
+        });
+      };
       if (target)
         return continuation.submit(input, key, async (delivery) => {
           const read = props.client.readTask;
           if (!read) throw new Error("ACP 任务读取端口不可用");
+          const leadSummary = extractAcpSelectionSummary(
+            continuation.preview.configOptions,
+            delivery.values ?? undefined,
+          );
           const result = await props.client.submitTask(
             props.projectId,
             {
@@ -108,8 +162,26 @@ export function WorkbenchAcpComposer(props: WorkbenchComposerProps & { taskId: s
                 : { initialConfig: delivery.values ?? {} }),
               continuationSourceTaskId: props.taskId,
               ...(delivery.recoveryKey ? { recoveryKey: delivery.recoveryKey } : {}),
+              ...(reviewer && input.text.trim()
+                ? {
+                    collaboration: {
+                      prompt: input.text,
+                      lead: {
+                        engine: target,
+                        model: leadSummary.model,
+                        reasoningEffort: leadSummary.reasoningEffort,
+                        ...(delivery.values ? { configValues: delivery.values } : {}),
+                      },
+                      reviewer,
+                    },
+                  }
+                : {}),
             },
             { idempotencyKey: delivery.key },
+          );
+          cacheCollaboration(
+            result.taskId,
+            (result as typeof result & { collaboration?: TaskCollaboration }).collaboration,
           );
           const acpSnapshot = await read.call(props.client, props.projectId, result.taskId);
           if (
@@ -120,18 +192,38 @@ export function WorkbenchAcpComposer(props: WorkbenchComposerProps & { taskId: s
             throw new Error("ACP 接续任务快照归属不匹配");
           return { ...result, acpSnapshot };
         });
-      return session.runConfigured((overrides) =>
-        props.client.submitTask(
+      return session.runConfigured(async (overrides) => {
+        const leadSummary = extractAcpSelectionSummary(options, overrides);
+        const result = await props.client.submitTask(
           props.projectId,
           {
             type: "acp-prompt",
             taskId: props.taskId,
             input,
             ...(overrides ? { configOverrides: overrides } : {}),
+            ...(reviewer && input.text.trim()
+              ? {
+                  collaboration: {
+                    prompt: input.text,
+                    lead: {
+                      engine,
+                      model: leadSummary.model,
+                      reasoningEffort: leadSummary.reasoningEffort,
+                      ...(overrides ? { configValues: overrides } : {}),
+                    },
+                    reviewer,
+                  },
+                }
+              : {}),
           },
           { idempotencyKey: key },
-        ),
-      );
+        );
+        cacheCollaboration(
+          result.taskId,
+          (result as typeof result & { collaboration?: TaskCollaboration }).collaboration,
+        );
+        return result;
+      });
     },
   };
   // 复用编辑器和草稿；旧模型目录、全局设置及专用快速模式均不参与 ACP 发送。

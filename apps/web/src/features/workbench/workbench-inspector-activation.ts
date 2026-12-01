@@ -47,11 +47,12 @@ export function getAvailableWorkbenchInspectorTabs(
 
   if (contextOnly) {
     tabs.push("context");
+    if (taskId !== undefined) tabs.push("reviews");
     return tabs;
   }
   // 项目始终排在首位，当前标签不可用时由激活策略选择回退标签。
   tabs.push("project");
-  if (taskId !== undefined) tabs.push("context");
+  if (taskId !== undefined) tabs.push("context", "reviews");
   // 提交会清空文件变更，但仓库仍需推送；标签随 Git 能力保留，详细 diff 继续按需读取。
   if (isGitProject) tabs.push("changes");
   if (isGitProject) tabs.push("history");
@@ -73,7 +74,9 @@ export function deriveWorkbenchInspectorActivation({
   const activeTab = contextOnly
     ? requestedTab.startsWith("document:") && fileOpen
       ? requestedTab
-      : "context"
+      : availableTabs.includes(requestedTab)
+        ? requestedTab
+        : "context"
     : (requestedTab.startsWith("document:") && fileOpen) || availableTabs.includes(requestedTab)
       ? requestedTab
       : "project";
@@ -86,5 +89,6 @@ export function deriveWorkbenchInspectorActivation({
     file: inspectorOpen && activeTab.startsWith("document:"),
     history: inspectorOpen && activeTab === "history",
     project: inspectorOpen && activeTab === "project",
+    reviews: inspectorOpen && activeTab === "reviews",
   } as const;
 }
