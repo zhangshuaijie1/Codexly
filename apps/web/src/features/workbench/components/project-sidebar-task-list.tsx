@@ -7,7 +7,12 @@ import { getSidebarActiveTasks } from "@codexly/frontend-core/sidebar-task-short
 import { SidebarTaskShortcuts } from "@codexly/ui/core/sidebar-task-shortcuts";
 import { getProjectTaskStatuses } from "@codexly/frontend-core/project-task-status";
 import { ProjectStatusIndicator } from "@codexly/ui/core/project-status-indicator";
-import { TEMPORARY_TASK_SCOPE_ID, type AgentTask, type Project } from "@codexly/protocol";
+import {
+  TEMPORARY_TASK_SCOPE_ID,
+  type AgentEngine,
+  type AgentTask,
+  type Project,
+} from "@codexly/protocol";
 import { Folder, Plus } from "lucide-react";
 import { lazy, Suspense, useMemo, useState, type Dispatch, type SetStateAction } from "react";
 
@@ -46,12 +51,10 @@ type ProjectSidebarTaskListProps = Readonly<{
   archiveTask: (task: AgentTask) => unknown;
   deleteTask: (task: AgentTask) => unknown;
   exportTask?: ((task: AgentTask) => Promise<string | null>) | undefined;
-  error: Error | null;
   expandedProjects: ReadonlySet<string>;
   expandedTaskProjects: ReadonlySet<string>;
   fetchNextProjectTaskPage: (projectId: string) => Promise<void>;
   getProjectReorderProps: ReturnType<typeof useProjectReordering>["getProjectReorderProps"];
-  hasTaskError: boolean;
   isPending: boolean;
   isProjectActionPending: boolean;
   isProjectAddPending: boolean;
@@ -77,6 +80,7 @@ type ProjectSidebarTaskListProps = Readonly<{
   taskId?: string;
   taskSearch: Readonly<{ error: Error | null; isPending: boolean }>;
   tasksByProjectId: ReadonlyMap<string, readonly AgentTask[]>;
+  visibleEngines?: ReadonlySet<AgentEngine>;
   toggleProject: (projectId: string) => void;
 }>;
 
@@ -84,12 +88,10 @@ export function ProjectSidebarTaskList({
   archiveTask,
   deleteTask,
   exportTask,
-  error,
   expandedProjects,
   expandedTaskProjects,
   fetchNextProjectTaskPage,
   getProjectReorderProps,
-  hasTaskError,
   isPending,
   isProjectActionPending,
   isProjectAddPending,
@@ -115,6 +117,7 @@ export function ProjectSidebarTaskList({
   taskId,
   taskSearch,
   tasksByProjectId,
+  visibleEngines,
   toggleProject,
 }: ProjectSidebarTaskListProps) {
   const { t } = useTranslation("workbench");
@@ -221,11 +224,6 @@ export function ProjectSidebarTaskList({
           {taskSearch.isPending ? (
             <p className="px-2 py-1.5 text-meta text-subtle-foreground">{t("sidebar.searchAll")}</p>
           ) : null}
-          {error === null && (taskView === "timeline" || !hasTaskError) ? null : (
-            <p className="px-2 py-1.5 text-meta leading-5 text-danger" role="alert">
-              {t("sidebar.errorLoadTasks")}
-            </p>
-          )}
           {taskSearch.error === null ? null : (
             <p className="px-2 py-1.5 text-meta leading-5 text-danger" role="alert">
               {t("sidebar.errorSearchTasks")}
@@ -244,6 +242,7 @@ export function ProjectSidebarTaskList({
               }
             >
               <ProjectSidebarTimeline
+                visibleEngines={visibleEngines}
                 storage={preferenceStorage}
                 renderTask={(task) => renderTask(task, true)}
                 onNavigate={onTaskNavigate}
@@ -313,7 +312,8 @@ export function ProjectSidebarTaskList({
                     )}
                     {temporaryTasks.length === 0 &&
                     normalizedQuery.length === 0 &&
-                    temporaryTaskState?.isPending !== true ? (
+                    temporaryTaskState?.isPending !== true &&
+                    temporaryTaskState?.error == null ? (
                       <p className="px-2 py-1.5 text-meta text-subtle-foreground">
                         {t("sidebar.noTemporaryTasks")}
                       </p>
@@ -463,7 +463,8 @@ export function ProjectSidebarTaskList({
                         )}
                         {projectTasks.length === 0 &&
                         normalizedQuery.length === 0 &&
-                        projectTaskState?.isPending !== true ? (
+                        projectTaskState?.isPending !== true &&
+                        projectTaskState?.error == null ? (
                           <p className="px-2 py-1.5 text-meta text-subtle-foreground">
                             {t("sidebar.noTasks")}
                           </p>

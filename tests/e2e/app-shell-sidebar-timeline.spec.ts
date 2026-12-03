@@ -1,4 +1,117 @@
 import { expect, tasks, test } from "./fixtures/app-shell.js";
+import { installedAcpCodex } from "./fixtures/acp-defaults.js";
+
+test("左栏只显示已启用且已连接的 Agent 历史 @cross-browser", async ({ page }) => {
+  const engine = "acp-history-test";
+  let enabled = true;
+  let connection: "signed-out" | "unavailable" | "connected" = "signed-out";
+  let inspections = 0;
+  await page.route(/\/v1\/acp\/registry(?:\?.*)?$/u, (route) =>
+    route.fulfill({
+      json: {
+        agents: [
+          installedAcpCodex,
+          { ...installedAcpCodex, engine, name: "History Test", enabled },
+        ],
+      },
+    }),
+  );
+  await page.route(`**/v1/acp/agents/${engine}`, async (route) => {
+    inspections += 1;
+    if (connection === "unavailable") {
+      await route.fulfill({ status: 503, json: { message: "Agent unavailable" } });
+      return;
+    }
+    await route.fulfill({
+      json: {
+        engine,
+        protocolVersion: 1,
+        authMethods: [],
+        authStatus: { kind: connection === "connected" ? "account" : "none", label: "Test" },
+      },
+    });
+  });
+  const [pinnedTask, projectTask] = tasks;
+  if (!pinnedTask || !projectTask) throw new Error("Missing sidebar task fixtures");
+  const availableTask = { ...projectTask, updatedAt: new Date().toISOString() };
+  const acpTask = { ...pinnedTask, engine, updatedAt: new Date().toISOString() };
+  const olderAcpTask = { ...acpTask, id: "older-acp", updatedAt: "2025-01-01T00:00:00Z" };
+  await page.route("**/v1/projects/*/tasks?*", (route) =>
+    route.fulfill({
+      json: {
+        data: new URL(route.request().url()).pathname.includes("/codexly/")
+          ? [acpTask, availableTask, olderAcpTask]
+          : [],
+        nextCursor: null,
+      },
+    }),
+  );
+  await page.route("**/v1/projects/codexly/tasks/catalog?*", (route) =>
+    route.fulfill({ json: { data: [acpTask] } }),
+  );
+  await page.goto("/p/codexly");
+  const sidebar = page.getByRole("complementary", { name: "项目侧栏" });
+  const projectHistory = sidebar.getByTestId("project-tree-scroll");
+  const pinned = sidebar.getByTestId("sidebar-task-shortcuts");
+  const timeline = sidebar.getByTestId("sidebar-task-timeline");
+  const taskLink = (container: typeof sidebar) =>
+    container.getByRole("link", { name: new RegExp(acpTask.title) });
+
+  await expect(projectHistory.getByRole("link", { name: availableTask.title })).toBeVisible();
+  await expect(taskLink(projectHistory)).toHaveCount(0);
+  await expect(taskLink(pinned)).toHaveCount(0);
+  await sidebar.getByRole("button", { name: "切换为时间线", exact: true }).click();
+  await expect(timeline.getByRole("link", { name: new RegExp(availableTask.title) })).toBeVisible();
+  await expect(taskLink(timeline)).toHaveCount(0);
+  await expect(timeline.getByRole("button", { name: /更早/u })).toHaveCount(0);
+
+  connection = "connected";
+  await page.reload();
+  await expect(taskLink(pinned)).toBeVisible();
+  await expect(taskLink(timeline)).toBeVisible();
+  await sidebar.getByRole("button", { name: "切换为项目分组", exact: true }).click();
+  await expect(taskLink(projectHistory).first()).toBeVisible();
+
+  connection = "unavailable";
+  await page.reload();
+  await expect(projectHistory.getByRole("link", { name: availableTask.title })).toBeVisible();
+  await expect(taskLink(projectHistory)).toHaveCount(0);
+  await expect(taskLink(pinned)).toHaveCount(0);
+
+  enabled = false;
+  connection = "connected";
+  const beforeDisabled = inspections;
+  await page.reload();
+  await expect(projectHistory.getByRole("link", { name: availableTask.title })).toBeVisible();
+  await expect(taskLink(projectHistory)).toHaveCount(0);
+  expect(inspections).toBe(beforeDisabled);
+});
+
+test("左栏保留其他项目的任务并隐藏加载失败提示", async ({ page }) => {
+  let failedRequests = 0;
+  await page.route("**/v1/projects/superwork/tasks?*", async (route) => {
+    await route.fulfill({ json: { message: "Project unavailable" }, status: 503 });
+    failedRequests += 1;
+  });
+  await page.goto("/p/codexly/t/task-1");
+
+  const sidebar = page.getByRole("complementary", { name: "项目侧栏" });
+  const loadError = sidebar.getByText("无法加载任务", { exact: true });
+  await sidebar.getByRole("button", { name: "切换项目 superwork", exact: true }).click();
+  await expect.poll(() => failedRequests).toBeGreaterThanOrEqual(2);
+  await expect(sidebar.getByText("正在加载任务", { exact: true })).toHaveCount(0);
+  await expect(loadError).toHaveCount(0);
+  await expect(
+    sidebar.getByTestId("project-tree-scroll").getByRole("link", { name: /构建 macOS 工作台/u }),
+  ).toBeVisible();
+
+  const projectViewRequests = failedRequests;
+  await sidebar.getByRole("button", { name: "切换为时间线", exact: true }).click();
+  const timeline = sidebar.getByTestId("sidebar-task-timeline");
+  await expect.poll(() => failedRequests).toBeGreaterThanOrEqual(projectViewRequests + 2);
+  await expect(timeline.getByRole("button", { name: /更早/u })).toBeVisible();
+  await expect(loadError).toHaveCount(0);
+});
 
 test("切换时间线并保留项目展开、跨项目任务排序及视图偏好 @cross-browser", async ({ page }) => {
   const dates = [0, 1, 3, 8];

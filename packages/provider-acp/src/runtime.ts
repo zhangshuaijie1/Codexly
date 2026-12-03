@@ -22,14 +22,13 @@ import { AcpAgentCatalog } from "./agent-catalog.js";
 import { launchCatalogAgent } from "./codefree-adapter.js";
 import { hasAcpAgentConnection, isAgentEngine } from "@codexly/protocol";
 import { AcpHistory } from "./history.js";
-import { AcpAgentProvider } from "./provider.js";
+import type { AcpAgentProvider } from "./provider.js";
 import { AcpAgentService } from "./agent-service.js";
 import { AcpSettingsStore, type AcpLegacySettingsSource } from "./settings-store.js";
-import { AcpProviderRouting } from "./provider-routing.js";
 import { AcpTaskTitles } from "./task-titles.js";
 import { persistAcpTaskPreview } from "./task-preview.js";
 import { AcpStorageLeases } from "./storage-lease.js";
-import { searchAcpHistory } from "./history-search.js";
+import { replayAcpHistoryForSearch, searchAcpHistory } from "./history-search.js";
 import { AcpSessionInitialization } from "./session-initialization.js";
 import { exportTaskAttachment } from "@codexly/core/task-attachments";
 import {
@@ -39,13 +38,10 @@ import {
 } from "./codefree-authorization.js";
 import { nativeQuotaReader } from "./account-quota.js";
 import { readCodefreeModels } from "./codefree-models.js";
-import {
-  createAcpStartupConfig,
-  initializeStartupAwareSession,
-  startupAwareAcpConnector,
-} from "./startup-config-runtime.js";
+import { createAcpStartupConfig, createProjectAcpProvider } from "./startup-config-runtime.js";
 import type { AcpStartupConfig } from "./startup-config.js";
 import type { AcpSettingsSnapshots } from "./settings-snapshot.js";
+import { isCodexGatewayResumeMismatch } from "./codex-session-routing.js";
 interface Entry {
   scope: AgentTaskScope;
   router: EngineProjectRouter;
@@ -83,19 +79,32 @@ export class AcpRuntime {
     readPreferences: () => Promise<unknown> = () => Promise.resolve(undefined),
     environment: NodeJS.ProcessEnv = process.env,
   ) {
+    const snapshot = { ...environment };
     this.catalog = new AcpAgentCatalog(
       join(directory, "agents"),
-      { connected: async (engine) => hasAcpAgentConnection(await this.agents[engine]?.inspect()) },
+      {
+        connected: async (engine) => hasAcpAgentConnection(await this.agents[engine]?.inspect()),
+        readyForAutoEnable: async (engine) => {
+          const profile = await this.agents[engine]?.inspect();
+          // 自定义地址可能还缺少凭据。用有效连接配置或适配器公布的身份确认后再启用。
+          if (profile?.connection)
+            return (
+              profile.connection.hasCredentials ||
+              profile.authStatus?.kind === "api_key" ||
+              profile.authStatus?.kind === "gateway"
+            );
+          return hasAcpAgentConnection(profile);
+        },
+      },
       new AcpStorageLeases(store),
       environment,
     );
-    const snapshot = { ...environment };
     this.#environment = snapshot;
     this.launch =
       launch ??
       (async (engine, scope, callbacks, options) => {
         const command = await this.catalog.command(engine, options?.allowDisabled);
-        const env = { ...snapshot, ...command.env };
+        const env = { ...(await this.catalog.launchEnvironment()), ...command.env };
         const start = (launchOptions?: AcpAgentLaunchOptions) =>
           launchCatalogAgent(
             engine,
@@ -118,7 +127,7 @@ export class AcpRuntime {
     this.#leases = leases;
     this.#history = new AcpHistory(join(directory, "history"), leases);
     this.settings = new AcpSettingsStore(join(directory, "settings"), legacySource, leases);
-    const startup = createAcpStartupConfig(this, leases, snapshot, (engine, signal) => {
+    const startup = createAcpStartupConfig(this, leases, (engine, signal) => {
       const service = this.agents[engine];
       if (!service) throw new Error("ACP Agent is unavailable");
       return service.readSettingsSnapshot(signal);
@@ -146,53 +155,16 @@ export class AcpRuntime {
           !(await this.#history.hasTurns(task.id))
         ) {
           this.#checkOpen();
-          if (!isAgentEngine(task.provider)) throw new Error("未知 ACP 搜索引擎");
           if (this.#searches.size >= 4) throw new Error("ACP 冷历史搜索达到并发限制");
-          // 冷搜索使用独立短连接，不能修改已经打开的项目根、订阅或会话容量。
-          const scope: AgentTaskScope = {
-            id: task.projectId ?? "temporary",
-            kind: task.projectId === null ? "temporary" : "project",
-            rootPath: task.cwd,
-            runtimeWorkspaceRoots: [task.cwd],
-          };
-          let handle: AcpAgentHandle | undefined;
           const controller = new AbortController();
           const stop = () => {
             controller.abort();
-            void handle?.close().catch(() => undefined);
           };
-          const provider = new AcpAgentProvider(
-            task.provider,
-            scope,
-            store,
-            this.#history,
-            async (callbacks) => {
-              handle = await launch(task.provider as AgentEngine, scope, callbacks);
-              // 取消可能发生在启动等待期间；迟到的新连接必须立即回收，不能继续加载历史。
-              if (controller.signal.aborted) {
-                await handle.close();
-                controller.signal.throwIfAborted();
-              }
-              await new AcpProviderRouting(task.provider as AgentEngine, this.settings).restore(
-                handle.connection,
-              );
-              return handle.connection;
-            },
+          const pending = replayAcpHistoryForSearch(
+            task,
+            { history: this.#history, store, settings: this.settings, launch },
+            controller.signal,
           );
-          const pending = (async () => {
-            try {
-              const snapshot = await provider.readTask(task.id, { signal: controller.signal });
-              // 冷缓存无法回放时，沿用搜索的引擎暂不可用状态，区分正文尚未同步与无匹配。
-              if (snapshot.writeAccess === "external" && snapshot.turns.length === 0)
-                throw new Error("会话被其他客户端占用，历史尚未同步");
-            } finally {
-              try {
-                await provider.close();
-              } finally {
-                await handle?.close();
-              }
-            }
-          })();
           this.#searches.set(pending, stop);
           signal?.addEventListener("abort", stop, { once: true });
           if (signal?.aborted) stop();
@@ -211,7 +183,11 @@ export class AcpRuntime {
     });
     const services = {
       catalog: this.catalog,
-      startupConfig: startup,
+      startupConfig: {
+        ...startup,
+        importHistory: (engine: AgentEngine, signal?: AbortSignal) =>
+          this.importCatalog(engine, signal),
+      },
     } as unknown as Record<AgentEngine, AcpAgentService> &
       Pick<AcpRuntime["agents"], "startupConfig" | "catalog">;
     this.agents = new Proxy(services, {
@@ -263,9 +239,14 @@ export class AcpRuntime {
                 }
               : undefined,
             key === CODEFREE_ENGINE
-              ? async (cwd) => readCodefreeModels(await this.catalog.command(key), cwd, snapshot)
+              ? async (cwd) =>
+                  readCodefreeModels(
+                    await this.catalog.command(key),
+                    cwd,
+                    await this.catalog.launchEnvironment(),
+                  )
               : undefined,
-            nativeQuotaReader(key, this.catalog, snapshot, directory),
+            nativeQuotaReader(key, this.catalog, directory),
             () => this.#settingsSnapshots.invalidate(key),
           );
         }
@@ -329,19 +310,14 @@ export class AcpRuntime {
     }
   }
   async startConfiguredTurn(scope: AgentTaskScope, id: string, input: AgentProviderTurnInput) {
-    this.forScope(scope);
-    const task = await this.store.catalog("task.read", { id });
-    if (!task) throw new Error("ACP queue task not found");
-    if (!isAgentEngine(task.provider)) throw new Error("未知 ACP 引擎");
-    const provider = this.#entries.get(scope.id)?.provider(task.provider);
-    if (!provider) throw new Error("ACP provider unavailable");
-    return provider.startConfiguredTurn(id, input);
+    return this.#scope(scope).startConfiguredTurn(id, input);
   }
-  importCatalog(engine: AgentEngine, signal?: AbortSignal): Promise<void> {
-    if (this.#closed) return Promise.reject(new Error("ACP Runtime 已关闭"));
-    const service = this.agents[engine];
-    if (!service) return Promise.reject(new Error("Agent unavailable"));
-    return service.importCatalog(this.store, signal);
+  async importCatalog(engine: AgentEngine, signal?: AbortSignal): Promise<void> {
+    this.#checkOpen();
+    // 自动同步只读取已启用的 Agent 目录，与设置页复用原有会话导入逻辑。
+    await this.catalog.command(engine);
+    signal?.throwIfAborted();
+    await this.agents[engine]?.importCatalog(this.store, signal);
   }
   forProject(project: Project): AgentProvider {
     const rootPath = project.roots[0]?.path;
@@ -384,18 +360,14 @@ export class AcpRuntime {
     }
     if (this.#entries.size >= 16) throw new Error("ACP 项目运行时达到容量限制");
     const handles = new Set<AcpAgentHandle>();
-    const reapByEngine = new Map<AgentEngine, Promise<void>>();
-    const create = (engine: AgentEngine) =>
-      new AcpAgentProvider(
-        engine,
-        scope,
-        this.store,
-        this.#history,
-        startupAwareAcpConnector(this, scope, engine, this.#startupConfig, handles, reapByEngine),
-        initializeStartupAwareSession(this.#startupConfig, this.settings, engine),
-        this.#initialization,
-        () => this.#startupConfig.foreground(engine),
-      );
+    const source = {
+      cache: this.#startupConfig,
+      history: this.#history,
+      initialization: this.#initialization,
+      handles,
+    };
+    const create = (engine: AgentEngine, nativeCodexRouting = false) =>
+      createProjectAcpProvider(this, scope, engine, source, nativeCodexRouting);
     const providers: AcpAgentProvider[] = [];
     const titles: AcpTaskTitles[] = [];
     const adapters = new Proxy({} as Record<AgentEngine, AcpAgentProvider>, {
@@ -439,7 +411,17 @@ export class AcpRuntime {
         return target[key];
       },
     });
-    const router = new EngineProjectRouter(scope, this.store, adapters);
+    let nativeCodex: AcpAgentProvider | undefined;
+    const router = new EngineProjectRouter(scope, this.store, adapters, (task, error) => {
+      if (task.provider !== "codex" || !task.sessionId || !isCodexGatewayResumeMismatch(error))
+        return;
+      // 旧任务和新任务可能同时打开。独立连接复用原生配置及会话 ID，并保留当前网关连接。
+      if (!nativeCodex) {
+        nativeCodex = create("codex", true);
+        providers.push(nativeCodex);
+      }
+      return nativeCodex;
+    });
     this.#entries.set(scope.id, {
       scope,
       router,

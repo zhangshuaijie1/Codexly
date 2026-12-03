@@ -1,4 +1,8 @@
-import type { AcpAgentRegistration, AgentEngine } from "@codexly/protocol";
+import {
+  CURATED_ACP_ENGINES,
+  type AcpAgentRegistration,
+  type AgentEngine,
+} from "@codexly/protocol";
 import { basename } from "node:path";
 import type { RegistryAgent } from "./agent-installer.js";
 import { findRegistryUpdate } from "./agent-registry-update.js";
@@ -19,25 +23,38 @@ function engineOf(id: string): AgentEngine {
   return id === "codex-acp" ? "codex" : id === "claude-acp" ? "claude" : `acp-${id}`;
 }
 
-export const registry = new Map<AgentEngine, RegistryAgent & { description: string }>(
+const distributions = new Map<AgentEngine, RegistryAgent & { description: string }>(
   [...snapshot.agents, codefreeAgent].map((entry) => [engineOf(entry.id), entry]),
 );
 
+// 全量快照提供分发元数据，宿主只为精选项建立可探测及可安装的目录。
+export const registry = new Map<AgentEngine, RegistryAgent & { description: string }>(
+  CURATED_ACP_ENGINES.map((engine) => {
+    const entry = distributions.get(engine);
+    if (!entry) throw new Error(`精选 ACP Agent 缺少分发配置：${engine}`);
+    return [engine, entry];
+  }),
+);
+
+// 原生 CLI 可触发安装配套适配器，已经支持 ACP 的入口优先直接复用。
+const nativeCliNames: Record<string, string> = {
+  "codex-acp": "codex",
+  "claude-acp": "claude",
+};
+
+export function needsManagedAdapter(id: string, command: string): boolean {
+  // Windows 的 npm 批处理入口不可直接 spawn，沿用无 Shell 的托管启动方式。
+  return (
+    /\.(cmd|bat)$/i.test(command) ||
+    basename(command)
+      .replace(/\.exe$/i, "")
+      .toLowerCase() === nativeCliNames[id]
+  );
+}
 export const registryAliases: Record<string, string[]> = {
-  "codex-acp": ["codex"],
-  "claude-acp": ["claude"],
-  gemini: ["gemini"],
-  cursor: ["cursor-agent"],
-  "github-copilot-cli": ["copilot"],
-  "qwen-code": ["qwen"],
-  "mistral-vibe": ["vibe-acp"],
-  "codebuddy-code": ["codebuddy"],
-  "pi-acp": ["pi"],
-  "factory-droid": ["droid"],
-  "kimi-code": ["kimi-code"],
-  "fast-agent": ["fast-agent-acp"],
-  "grok-build": ["grok"],
-  "antigravity-acp": ["agy"],
+  "codex-acp": ["codex-acp", "codex"],
+  "claude-acp": ["claude-agent-acp", "claude-acp", "claude"],
+  "antigravity-acp": ["agy", "antigravity"],
   // Windows 的 npm 全局安装把原生入口放在同级 node_modules 下，可直接启动。
   ...(process.platform === "win32"
     ? { "codefree-o": ["node_modules/@srdcloud/codefree-o/bin/codefree-o", "codefree-o"] }

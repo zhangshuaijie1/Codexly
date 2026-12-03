@@ -40,6 +40,7 @@ export interface NativeMessage {
 }
 type Client = acp.AgentRequestContext<acp.PromptRequest>["client"];
 type Notify = (update: acp.SessionUpdate) => Promise<void>;
+
 /** 增量与最终快照可能交错；按原生 part 记录已转发长度，避免结尾重复，也保留纯快照输出。 */
 export class CodefreeOutput {
   private readonly parts = new Map<string, { type: string; length: number; messageId: string }>();

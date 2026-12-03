@@ -3,7 +3,15 @@ import {
   type SplitPaneIdentity,
 } from "@codexly/frontend-core/split-workspace";
 import { SplitInspectorProvider } from "@codexly/ui/core/split-inspector";
-import { AcpComposerSettingsContext } from "@codexly/ui/core/acp-composer-settings";
+import {
+  WorkbenchAgentSetup,
+  useWorkbenchNeedsAgentSetup,
+} from "@codexly/ui/core/workbench-agent-setup";
+import { getCurrentLanguage } from "../../../i18n/i18n.js";
+import {
+  AcpComposerSettingsContext,
+  useOpenAcpSetupSettings,
+} from "@codexly/ui/core/acp-composer-settings";
 import {
   SplitWorkspaceProvider,
   SplitWorkspaceGrid,
@@ -33,11 +41,18 @@ function WorkbenchShellContent({
   const workspaceOnly = workspace.panes.length > 0;
   const shell = useWorkbenchShellRuntime({ ...taskScope, temporary, workspaceOnly });
   const context = useWorkbenchShellController(shell, { ...taskScope, temporary });
+  const needsAgentSetup = useWorkbenchNeedsAgentSetup(
+    context.capabilities?.runtime === "acp" &&
+      !board &&
+      !scheduled &&
+      extensionSection === undefined,
+  );
   const setSidebarOpen = context.setSidebarOpen;
   const setGlobalSettingsSection = context.setGlobalSettingsSection;
   const openAcpSettings = useCallback(() => {
     setGlobalSettingsSection("acp");
   }, [setGlobalSettingsSection]);
+  useOpenAcpSetupSettings(openAcpSettings);
   const toggleSidebar = useCallback(() => {
     setSidebarOpen((open) => !open);
   }, [setSidebarOpen]);
@@ -48,36 +63,46 @@ function WorkbenchShellContent({
         <WorkbenchShellLayout
           board={board}
           {...(extensionSection === undefined ? {} : { extensionSection })}
-          context={context}
-          {...(workspaceOnly
+          context={needsAgentSetup ? { ...context, inspectorOpen: false } : context}
+          {...(needsAgentSetup
             ? {
                 workspaceContent: (
-                  <SplitWorkspaceGrid
-                    sidebarOpen={context.sidebarOpen}
-                    label={context.t("split.label")}
-                    splitLabels={{
-                      up: context.t("split.up"),
-                      down: context.t("split.down"),
-                      left: context.t("split.left"),
-                      right: context.t("split.right"),
-                      limit: context.t("split.limit"),
-                      resizeWidth: context.t("split.resizeWidth"),
-                      resizeHeight: context.t("split.resizeHeight"),
-                    }}
-                    toggleSidebar={toggleSidebar}
-                  >
-                    {(pane) => (
-                      <WorkbenchTaskPane
-                        {...pane}
-                        {...(todoId === undefined || pane.draftId !== ROUTE_SPLIT_DRAFT_ID
-                          ? {}
-                          : { todoId })}
-                      />
-                    )}
-                  </SplitWorkspaceGrid>
+                  <WorkbenchAgentSetup
+                    language={getCurrentLanguage()}
+                    sidebarLabel={context.t("shell.expandSidebar")}
+                    onOpenSidebar={context.sidebarOpen ? undefined : toggleSidebar}
+                  />
                 ),
               }
-            : {})}
+            : workspaceOnly
+              ? {
+                  workspaceContent: (
+                    <SplitWorkspaceGrid
+                      sidebarOpen={context.sidebarOpen}
+                      label={context.t("split.label")}
+                      splitLabels={{
+                        up: context.t("split.up"),
+                        down: context.t("split.down"),
+                        left: context.t("split.left"),
+                        right: context.t("split.right"),
+                        limit: context.t("split.limit"),
+                        resizeWidth: context.t("split.resizeWidth"),
+                        resizeHeight: context.t("split.resizeHeight"),
+                      }}
+                      toggleSidebar={toggleSidebar}
+                    >
+                      {(pane) => (
+                        <WorkbenchTaskPane
+                          {...pane}
+                          {...(todoId === undefined || pane.draftId !== ROUTE_SPLIT_DRAFT_ID
+                            ? {}
+                            : { todoId })}
+                        />
+                      )}
+                    </SplitWorkspaceGrid>
+                  ),
+                }
+              : {})}
           scheduled={scheduled}
           {...taskScope}
           temporary={temporary}

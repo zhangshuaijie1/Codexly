@@ -2,7 +2,12 @@ import { createHash } from "node:crypto";
 import { mkdir, stat } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import type { AcpAgentServices, AgentTaskScope, LocalCatalogStore } from "@codexly/core";
-import type { AcpConfigOption, AcpSettingsSnapshot, AgentEngine } from "@codexly/protocol";
+import type {
+  AcpConfigOption,
+  AcpConfigValues,
+  AcpSettingsSnapshot,
+  AgentEngine,
+} from "@codexly/protocol";
 import type { AcpAgentCatalog } from "./agent-catalog.js";
 import type { AcpAgentHandle, AcpAgentLauncher } from "./agent-launcher.js";
 import type { AcpClientCallbacks, AcpConnection } from "./connection.js";
@@ -15,6 +20,15 @@ import { prepareAcpDefaults } from "./configuration.js";
 import { previewAcpConfig, waitForAcpPreview } from "./config-preview.js";
 import { CODEFREE_ENGINE, codefreeCredentialRevision } from "./codefree-authorization.js";
 import { AcpSettingsSnapshots } from "./settings-snapshot.js";
+import { AcpAgentProvider } from "./provider.js";
+import type { AcpHistory } from "./history.js";
+import type { AcpSessionInitialization } from "./session-initialization.js";
+import {
+  hasAcpModel,
+  isAcpModelOption,
+  nativeAcpModelRefresh,
+  refreshAcpOptions,
+} from "./model-refresh.js";
 
 /** 启动快照共用宿主设置身份，独立探测进程仅在私有工作区运行。 */
 interface StartupRuntime {
@@ -28,14 +42,13 @@ interface StartupRuntime {
 export function createAcpStartupConfig(
   { directory, catalog, settings: settingsStore, launch, store }: StartupRuntime,
   leases: AcpStorageLeases,
-  environment: NodeJS.ProcessEnv,
   readSettings: (engine: AgentEngine, signal: AbortSignal) => Promise<AcpSettingsSnapshot>,
 ) {
   const cache = new AcpStartupConfig(
     join(directory, "config-cache"),
     async (engine) => {
       const command = await catalog.command(engine, true);
-      const env = { ...environment, ...command.env };
+      const env = { ...(await catalog.launchEnvironment()), ...command.env };
       const executable = isAbsolute(command.command)
         ? command.command
         : await findAgentExecutable(command.command, env);
@@ -155,15 +168,41 @@ export function initializeStartupAwareSession(
     sessionId: string,
     options: AcpConfigOption[],
     frozen?: AcpStoredSettings,
+    modelOverrides?: AcpConfigValues,
   ) => {
-    const applied = frozen ?? (await settings.read(engine));
-    const { configOptions } = await prepareAcpDefaults(connection, sessionId, options, applied);
+    let applied = frozen ?? (await settings.read(engine));
+    const modelId = options.find(isAcpModelOption)?.id ?? "model";
+    const previousModel = frozen?.values[modelId];
+    const requested = modelOverrides?.[modelId];
+    if (frozen?.configured && typeof previousModel === "string" && requested === undefined) {
+      const saved = await settings.inspect(engine);
+      const model = saved.values[modelId];
+      if (saved.configured && typeof model === "string" && model !== previousModel) {
+        if (nativeAcpModelRefresh.has(connection))
+          options = await refreshAcpOptions(connection, sessionId, modelId, model, options);
+        // 首发失败留下的冻结配置只替换已下架的模型，其余设置继续沿用同一任务的记录。
+        if (!hasAcpModel(options, modelId, previousModel) && hasAcpModel(options, modelId, model))
+          applied = { ...frozen, values: { ...frozen.values, [modelId]: model } };
+      }
+    }
+    const { configOptions } = await prepareAcpDefaults(
+      connection,
+      sessionId,
+      options,
+      applied,
+      undefined,
+      false,
+      modelOverrides,
+    );
     void bindings
       .get(connection)
       ?.then(async (binding) => {
         if (binding === undefined) return;
         // 恢复旧任务时冻结过的设置可能已被修改，旧值不能进入全局菜单。
-        if (JSON.stringify(applied) === JSON.stringify(await settings.inspect(engine)))
+        if (
+          requested === undefined &&
+          JSON.stringify(applied) === JSON.stringify(await settings.inspect(engine))
+        )
           await cache.rememberDefaults(engine, binding, configOptions);
       })
       .catch(() => undefined);
@@ -198,40 +237,77 @@ function observeAcpConnection(
 }
 
 /** 管理项目连接的关闭回执，并在旁路学习真实 Agent 公布的配置。 */
-export function startupAwareAcpConnector(
+function startupAwareAcpConnector(
   runtime: Pick<StartupRuntime, "launch" | "settings">,
   scope: AgentTaskScope,
   engine: AgentEngine,
   cache: AcpStartupConfig,
   handles: Set<AcpAgentHandle>,
-  reapByEngine: Map<AgentEngine, Promise<void>>,
+  nativeCodexRouting: boolean,
 ) {
+  let reaping: Promise<void> | undefined;
   return async (callbacks: AcpClientCallbacks) => {
     // 协议流关闭不代表子进程已退出。重连前先回收旧进程，避免两个 Agent 同时占用原会话。
-    await reapByEngine.get(engine);
-    const binding = cache.binding(engine).catch(() => undefined);
+    await reaping;
+    // 原生供应商的模型目录与网关不同，不能写入同一个启动配置缓存。
+    const binding = nativeCodexRouting ? undefined : cache.binding(engine).catch(() => undefined);
     const handle = await runtime.launch(
       engine,
       scope,
-      observeAcpConnection(cache, engine, callbacks, binding),
+      binding ? observeAcpConnection(cache, engine, callbacks, binding) : callbacks,
     );
-    bindings.set(handle.connection, binding);
+    if (binding) bindings.set(handle.connection, binding);
     // 在会话创建/恢复前恢复 ACP 路由；失败回收本次连接，不回退到默认供应商。
     try {
-      await new AcpProviderRouting(engine, runtime.settings).restore(handle.connection);
+      // 原生会话由已有 Codex 配置选择供应商，ACP 网关覆盖只用于普通连接。
+      if (!nativeCodexRouting)
+        await new AcpProviderRouting(engine, runtime.settings).restore(handle.connection);
     } catch (error) {
       await handle.close();
       throw error;
     }
     handles.add(handle);
     const reaped = handle.connection.closed.then(() => handle.close());
-    reapByEngine.set(engine, reaped);
+    reaping = reaped;
     void reaped
       .finally(() => {
         handles.delete(handle);
-        if (reapByEngine.get(engine) === reaped) reapByEngine.delete(engine);
+        if (reaping === reaped) reaping = undefined;
       })
       .catch(() => undefined);
     return handle.connection;
   };
+}
+
+export function createProjectAcpProvider(
+  runtime: Pick<StartupRuntime, "launch" | "settings" | "store">,
+  scope: AgentTaskScope,
+  engine: AgentEngine,
+  source: {
+    cache: AcpStartupConfig;
+    history: AcpHistory;
+    initialization: AcpSessionInitialization;
+    handles: Set<AcpAgentHandle>;
+  },
+  nativeCodexRouting = false,
+) {
+  return new AcpAgentProvider(
+    engine,
+    scope,
+    runtime.store,
+    source.history,
+    startupAwareAcpConnector(
+      runtime,
+      scope,
+      engine,
+      source.cache,
+      source.handles,
+      nativeCodexRouting,
+    ),
+    nativeCodexRouting
+      ? undefined
+      : initializeStartupAwareSession(source.cache, runtime.settings, engine),
+    source.initialization,
+    () => source.cache.foreground(engine),
+  );
 }

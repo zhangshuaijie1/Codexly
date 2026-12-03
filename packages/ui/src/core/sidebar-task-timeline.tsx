@@ -1,5 +1,5 @@
 import { LoadingSkeleton } from "./loading-skeleton.js";
-import type { AgentTask } from "@codexly/protocol";
+import type { AgentEngine, AgentTask } from "@codexly/protocol";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -27,6 +27,7 @@ export function SidebarTaskTimeline({
   labels,
   onNavigate,
   storage,
+  visibleEngines,
 }: Readonly<{
   queries: readonly SidebarTimelineQuery[];
   renderTask: (task: AgentTask) => ReactNode;
@@ -35,17 +36,21 @@ export function SidebarTaskTimeline({
     title: string;
     loading: string;
     empty: string;
-    error: string;
-    retry: string;
   }>;
   onNavigate?: (() => void) | undefined;
   storage?: Parameters<typeof readSidebarTimelineCollapsedGroups>[0];
+  visibleEngines?: ReadonlySet<AgentEngine> | undefined;
 }>) {
   const [day, setDay] = useState(() => sidebarTimelineDayStart(new Date()));
   const [collapsedGroups, setCollapsedGroups] = useState(() =>
     readSidebarTimelineCollapsedGroups(storage),
   );
-  const catalog = useSidebarTimelineCatalog(queries, !collapsedGroups.has("earlier"), day);
+  const catalog = useSidebarTimelineCatalog(
+    queries,
+    !collapsedGroups.has("earlier"),
+    day,
+    visibleEngines,
+  );
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const update = () => {
@@ -216,23 +221,8 @@ export function SidebarTaskTimeline({
       {catalog.isPending && rows.length === 0 ? (
         <LoadingSkeleton className="px-2 py-1.5" label={labels.loading} />
       ) : null}
-      {catalog.failures.length > 0 ? (
-        <div className="px-2 py-1.5 text-meta text-danger" role="alert">
-          {labels.error}
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              void Promise.allSettled(
-                catalog.failures.map((refetch) => refetch({ cancelRefetch: false })),
-              );
-            }}
-          >
-            {labels.retry}
-          </Button>
-        </div>
-      ) : null}
-      {!catalog.isPending && catalog.failures.length === 0 && rows.length === 0 ? (
+      {/* 侧栏只展示可用任务，所有项目均成功返回后才能确认列表为空。 */}
+      {!catalog.isPending && !catalog.hasError && rows.length === 0 ? (
         <p className="px-2 py-1.5 text-meta text-subtle-foreground">{labels.empty}</p>
       ) : null}
       <div
