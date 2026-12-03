@@ -13,9 +13,11 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const rootPkg = JSON.parse(readFileSync(join(repositoryRoot, "package.json"), "utf8"));
+const appVersion = rootPkg.version;
 
 function parseArgs(argv) {
-  let outDir = resolve(repositoryRoot, "..", "Codexly-v0.54.0-Portable");
+  let outDir = resolve(repositoryRoot, "..", `Codexly-v${appVersion}-Portable`);
   let zip = true;
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -103,7 +105,7 @@ function copyNodeRuntime(outDir) {
   }
 }
 
-function cleanRuntimeTargets(outDir) {
+function cleanRuntimeTargets(outDir, version) {
   const replaceTargets = [
     "runtime",
     "dist",
@@ -116,6 +118,9 @@ function cleanRuntimeTargets(outDir) {
     "启动 Codexly v0.54.bat",
     "后台启动 Codexly v0.54 (无黑框).vbs",
     "停止 Codexly v0.54.bat",
+    `启动 Codexly v${version}.bat`,
+    `后台启动 Codexly v${version} (无黑框).vbs`,
+    `停止 Codexly v${version}.bat`,
     "使用说明.txt",
   ];
   for (const entry of replaceTargets) {
@@ -123,10 +128,10 @@ function cleanRuntimeTargets(outDir) {
   }
 }
 
-function writeLaunchers(outDir) {
+function writeLaunchers(outDir, version) {
   const crlf = (lines) => lines.join("\r\n") + "\r\n";
   writeFileSync(
-    join(outDir, "启动 Codexly v0.54.bat"),
+    join(outDir, `启动 Codexly v${version}.bat`),
     crlf([
       "@echo off",
       "chcp 65001 >nul",
@@ -134,7 +139,7 @@ function writeLaunchers(outDir) {
       'set "PATH=%~dp0runtime\\node;%PATH%"',
       'set "CODEXLY_APP_DATA_DIR=%~dp0data\\.codexly"',
       'set "CODEXLY_STARTUP_UPDATE_APPLIED=1"',
-      "echo 正在启动 Codexly v0.54.0 Web 服务（端口 3220，关闭此窗口将停止服务）...",
+      `echo 正在启动 Codexly v${version} Web 服务（端口 3220，关闭此窗口将停止服务）...`,
       '"%~dp0runtime\\node\\node.exe" "%~dp0dist\\cli.js" start --port 3220 %*',
       "if errorlevel 1 (",
       "  echo.",
@@ -145,7 +150,7 @@ function writeLaunchers(outDir) {
     "utf8",
   );
   writeFileSync(
-    join(outDir, "后台启动 Codexly v0.54 (无黑框).vbs"),
+    join(outDir, `后台启动 Codexly v${version} (无黑框).vbs`),
     crlf([
       'Set fso = CreateObject("Scripting.FileSystemObject")',
       'Set shell = CreateObject("WScript.Shell")',
@@ -160,12 +165,12 @@ function writeLaunchers(outDir) {
     "utf8",
   );
   writeFileSync(
-    join(outDir, "停止 Codexly v0.54.bat"),
+    join(outDir, `停止 Codexly v${version}.bat`),
     crlf([
       "@echo off",
       "chcp 65001 >nul",
       'powershell -NoProfile -Command "$cli = \'%~dp0dist\\cli.js\'; Get-CimInstance Win32_Process | Where-Object { $_.Name -eq \'node.exe\' -and $_.CommandLine -like (\'*\' + $cli + \'*\') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"',
-      "echo 已尝试停止当前便携目录的 Codexly v0.54 后台服务。",
+      `echo 已尝试停止当前便携目录的 Codexly v${version} 后台服务。`,
       "timeout /t 2 >nul",
     ]),
     "utf8",
@@ -173,23 +178,24 @@ function writeLaunchers(outDir) {
   writeFileSync(
     join(outDir, "使用说明.txt"),
     `\uFEFF${crlf([
-      "Codexly v0.54.0 绿色便携版使用说明（ACP v1 + Node 24）",
+      `Codexly v${version} 绿色便携版使用说明（ACP v1 + Node 24）`,
       "=======================================================",
       "",
       "1. 运行环境与数据隔离",
       "   - 本便携版内嵌 Node.js 24 运行时，电脑无需预装 Node.js。",
-      "   - 数据独立存放在本目录的 data\\.codexly（与 v0.53.0 和默认 ~/.codexly 完全隔离）。",
+      "   - 数据独立存放在本目录的 data\\.codexly（与默认 ~/.codexly 完全隔离）。",
       "",
       "2. 启动与停止（默认端口 3220）",
-      "   - 前台启动：双击「启动 Codexly v0.54.bat」，自动启动并打开 http://127.0.0.1:3220",
-      "   - 后台无黑框启动：双击「后台启动 Codexly v0.54 (无黑框).vbs」",
-      "   - 停止服务：双击「停止 Codexly v0.54.bat」（仅停止当前便携目录进程）",
+      `   - 前台启动：双击「启动 Codexly v${version}.bat」，自动启动并打开 http://127.0.0.1:3220`,
+      `   - 后台无黑框启动：双击「后台启动 Codexly v${version} (无黑框).vbs」`,
+      `   - 停止服务：双击「停止 Codexly v${version}.bat」（仅停止当前便携目录进程）`,
       "",
       "3. ACP v1 引擎架构",
-      "   - Codex / Claude / Antigravity 及官方 ACP Agent 均由 v0.54.0 ACPHost 在首次使用时按需准备，数据缓存在 data\\.codexly。",
+      `   - Codex / Claude / Antigravity 及官方 ACP Agent 均由 v${version} ACPHost 在首次使用时按需准备，数据缓存在 data\\.codexly。`,
       "",
-      "4. 已移植定制功能",
-      "   - 主模型规划 + 子模型执行（Orchestrator 编排模式 + 停止按钮 + 防全盘扫描约束 + 180 秒无输出自动止损）",
+      "4. 已移植与新增定制功能",
+      "   - 主模型规划 + 子模型执行（Orchestrator 编排模式 + 停止按钮 + 防全盘扫描约束 + 子任务结束后自动清理原生会话）",
+      "   - Antigravity 风格对话表格（圆角网格美化 + 复制为 Markdown + 最大化宽度）",
       "   - 扩展中心（左侧栏入口：Codex / Claude / Antigravity 的 Skills、MCP 与官方插件管理）",
       "   - 项目待办清单（Todo）",
       "   - 网页 AI 对话同步插件（extension 文件夹）：浏览器加载已解压扩展后，可在 ChatGPT / Gemini / DeepSeek 推送对话并用 @ 引用。",
@@ -209,7 +215,7 @@ function main() {
   }
 
   mkdirSync(outDir, { recursive: true });
-  cleanRuntimeTargets(outDir);
+  cleanRuntimeTargets(outDir, appVersion);
   copyNodeRuntime(outDir);
   copyTree(distDir, join(outDir, "dist"));
   const extensionDir = join(repositoryRoot, "extension");
@@ -219,10 +225,9 @@ function main() {
   const rootRequire = createRequire(join(repositoryRoot, "package.json"));
   const sqliteVersion = copyBetterSqlite3(rootRequire, outModules);
 
-  const rootPkg = JSON.parse(readFileSync(join(repositoryRoot, "package.json"), "utf8"));
   const portablePkg = {
     name: rootPkg.name,
-    version: rootPkg.version,
+    version: appVersion,
     private: true,
     type: "module",
     bin: { codexly: "dist/cli.js" },
@@ -231,7 +236,7 @@ function main() {
     },
   };
   writeFileSync(join(outDir, "package.json"), `${JSON.stringify(portablePkg, null, 2)}\n`, "utf8");
-  writeLaunchers(outDir);
+  writeLaunchers(outDir, appVersion);
 
   if (zip) {
     const zipPath = `${outDir}.zip`;

@@ -28,10 +28,13 @@ import {
 } from "./task-collaboration-prompts.js";
 import {
   advanceLeadCompletedRecord,
-  buildExecutionCompletedRecord,
-  buildReviewCompletedRecord,
   buildVerificationCompletedRecord,
+  cleanupCollaborationSubtask,
+  completeCollaborationExecution,
+  completeCollaborationReview,
+  deleteCollaborationSubtaskTask,
   hasAcpConfiguredTurn,
+  resolveCollaborationWorkspacePath,
 } from "./task-collaboration-completion.js";
 import {
   applyApproveTransition,
@@ -370,8 +373,12 @@ export class TaskCollaborationService implements TaskCollaborationCoordinator {
     );
   }
 
-  retry(projectId: string, taskId: string, collaborationId?: string) {
-    return this.#transition(projectId, taskId, collaborationId, applyRetryTransition);
+  async retry(projectId: string, taskId: string, collaborationId?: string) {
+    const existing = await this.store.catalog("collaboration.read", { projectId, taskId, ...(collaborationId === undefined ? {} : { id: collaborationId }) });
+    const stale = existing && (existing.collaboration.phase === "reviewFailed" || existing.collaboration.phase === "executingFailed") ? existing.collaboration.reviewerTaskId : undefined;
+    const result = await this.#transition(projectId, taskId, collaborationId, applyRetryTransition);
+    if (stale) await deleteCollaborationSubtaskTask(this.context, projectId, stale);
+    return result;
   }
 
   verify(projectId: string, taskId: string, collaborationId?: string) {
@@ -438,21 +445,6 @@ export class TaskCollaborationService implements TaskCollaborationCoordinator {
     );
   };
 
-  async #workspacePath(record: TaskCollaborationRecord) {
-    if (record.workspacePath !== undefined) return record.workspacePath;
-    if (record.projectId === "temporary") return undefined;
-    const runtime = await this.context.getProjectContext(record.projectId);
-    const meta = await runtime?.provider.readTaskMetadata?.(record.collaboration.taskId);
-    const workspacePath = meta?.workspacePath;
-    if (
-      workspacePath !== undefined &&
-      runtime?.scope.runtimeWorkspaceRoots.includes(workspacePath)
-    ) {
-      return undefined;
-    }
-    return workspacePath;
-  }
-
   async #advance(record: TaskCollaborationRecord, event?: AgentTurn) {
     const { projectId, leadTurnId } = record;
     const { taskId, reviewerTaskId, phase } = record.collaboration;
@@ -477,14 +469,28 @@ export class TaskCollaborationService implements TaskCollaborationCoordinator {
     } else if (currentPhase === "verifyingRunning") {
       const turn = await this.#turn(projectId, taskId, record.activeLeadTurnId ?? leadTurnId, event);
       if (turn) await this.#finishVerification(record, turn);
+    } else if (
+      (currentPhase === "reviewFailed" || currentPhase === "executingFailed") &&
+      reviewerTaskId &&
+      record.reviewerTurnId &&
+      event?.id === record.reviewerTurnId &&
+      event.status !== "running"
+    ) {
+      await cleanupCollaborationSubtask({ context: this.context, record, subtaskId: reviewerTaskId, save: this.#save });
     }
   }
 
   async #startChildTask(record: TaskCollaborationRecord, kind: "review" | "execute") {
-    await runCollaborationChildTask({ record, kind, workspacePath: await this.#workspacePath(record), context: this.context, store: this.store, save: this.#save, readTurn: (pId, tId, turnId) => this.#turn(pId, tId, turnId), onComplete: (running, turn) => kind === "review" ? this.#finishReview(running, turn) : this.#finishExecution(running, turn) });
+    await runCollaborationChildTask({ record, kind, workspacePath: await resolveCollaborationWorkspacePath(this.context, record), context: this.context, store: this.store, save: this.#save, readTurn: (pId, tId, turnId) => this.#turn(pId, tId, turnId), onComplete: (running, turn) => kind === "review" ? this.#finishReview(running, turn) : this.#finishExecution(running, turn) });
   }
-  async #finishReview(record: TaskCollaborationRecord, turn: AgentTurn) { if (turn.status !== "running") await this.#save(buildReviewCompletedRecord(record, turn)); }
-  async #finishExecution(record: TaskCollaborationRecord, turn: AgentTurn) { if (turn.status === "running") return; const { next, readyToVerify } = buildExecutionCompletedRecord(record, turn); const saved = await this.#save(next); if (readyToVerify && !this.#closed) await this.#startVerification(saved); }
+  #finishReview(record: TaskCollaborationRecord, turn: AgentTurn) {
+    return completeCollaborationReview({ context: this.context, record, turn, save: this.#save });
+  }
+  async #finishExecution(record: TaskCollaborationRecord, turn: AgentTurn) {
+    if (turn.status === "running") return;
+    const { cleaned, readyToVerify } = await completeCollaborationExecution({ context: this.context, record, turn, save: this.#save });
+    if (readyToVerify && !this.#closed) await this.#startVerification(cleaned);
+  }
   async #startVerification(record: TaskCollaborationRecord) {
     await runCollaborationVerification({ record, context: this.context, save: this.#save, readTurn: (pId, tId, turnId) => this.#turn(pId, tId, turnId), onComplete: (running, turn) => this.#finishVerification(running, turn) });
   }

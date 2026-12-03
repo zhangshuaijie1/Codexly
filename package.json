@@ -1,16 +1,16 @@
 {
   "name": "@bryanhu/codexly",
-  "version": "0.54.0",
+  "version": "0.55.1",
   "description": "基于 ACP 的本地 AI 编程工作台，覆盖桌面、Web 与移动浏览器",
   "type": "module",
   "author": "BryanHu",
-  "homepage": "https://github.com/BryanHoo/Codexly#readme",
+  "homepage": "https://github.com/zhangshuaijie1/Codexly#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/BryanHoo/Codexly.git"
+    "url": "git+https://github.com/zhangshuaijie1/Codexly.git"
   },
   "bugs": {
-    "url": "https://github.com/BryanHoo/Codexly/issues"
+    "url": "https://github.com/zhangshuaijie1/Codexly/issues"
   },
   "keywords": [
     "ai",

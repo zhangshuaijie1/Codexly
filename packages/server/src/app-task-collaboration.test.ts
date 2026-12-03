@@ -200,10 +200,11 @@ it(
       "Check idempotency in the callback handler",
       currentReviewTurn?.id,
     );
-    expect(await phase("completed")).toMatchObject({
-      reviewerTaskId: "collaboration-test-3",
-      review: "Check idempotency in the callback handler",
-    });
+    const completedReview = await phase("completed");
+    expect(completedReview.review).toBe("Check idempotency in the callback handler");
+    expect(completedReview.reviewerTaskId).toBeUndefined();
+    expect(h.deleteTask).toHaveBeenCalledWith("collaboration-test-2");
+    expect(h.deleteTask).toHaveBeenCalledWith("collaboration-test-3");
 
     const followUp = await app.inject({
       method: "POST",
@@ -250,9 +251,10 @@ it(
     }>();
     expect(listResponse.collaborations).toHaveLength(2);
     expect(listResponse.collaborations[1]).toMatchObject({
-      reviewerTaskId: "collaboration-test-4",
       review: "Revision verified cleanly",
     });
+    expect(listResponse.collaborations[1]?.reviewerTaskId).toBeUndefined();
+    expect(h.deleteTask).toHaveBeenCalledWith("collaboration-test-4");
     const sidebarTasks = await store.catalog("task.list", { projectId: null });
     expect(sidebarTasks.data.map((task) => task.id)).toEqual([id]);
 
@@ -491,8 +493,11 @@ it(
       mode: "orchestrate",
       round: 2,
       verdict: "passed",
-      executorTaskIds: ["orch-task-2", "orch-task-3", "orch-task-4"],
     });
+    expect(completedAuto.executorTaskIds).toBeUndefined();
+    expect(h.deleteTask).toHaveBeenCalledWith("orch-task-2");
+    expect(h.deleteTask).toHaveBeenCalledWith("orch-task-3");
+    expect(h.deleteTask).toHaveBeenCalledWith("orch-task-4");
 
     // 2) Manual gate (autoExecute=false) & maxRounds=1 stops at awaitingApproval on REVISE
     const manualRes = await app.inject({
@@ -642,5 +647,29 @@ it(
     const resumedExec = await waitPhase(cancelId, "executingRunning");
     finishLatest(resumedExec.reviewerTaskId ?? "", "completed", "Created long_script.py");
     expect((await waitPhase(cancelId, "completed")).executionSummary).toBe("Created long_script.py");
+
+    // 6) Subtask stays preserved cleanly if deleteTask fails (e.g. engine without session/delete)
+    h.deleteTask.mockRejectedValueOnce(new Error("ACP agent 不支持原生会话删除"));
+    const keepRes = await app.inject({
+      method: "POST",
+      url: "/v1/temporary/collaborations",
+      headers: { "idempotency-key": "orch-keep-on-unsupported-delete" },
+      payload: {
+        prompt: "Keep unsupported subtask",
+        lead: { engine: "acp-antigravity-acp", model: "gemini-exec", reasoningEffort: "" },
+        reviewer: { engine: "codex", model: "gpt-5.6-sol", reasoningEffort: "high", mode: "orchestrate" },
+      },
+    });
+    expect(keepRes.statusCode, keepRes.body).toBe(201);
+    const keepId = keepRes.json<{ task: { id: string } }>().task.id;
+    finishLatest(keepId, "completed", "Plan keep");
+    const keepExec = await waitPhase(keepId, "executingRunning");
+    const keepSubtaskId = keepExec.reviewerTaskId;
+    expect(keepSubtaskId).toBeTruthy();
+    finishLatest(keepSubtaskId ?? "", "completed", "Kept summary");
+    const keepDone = await waitPhase(keepId, "completed");
+    expect(keepDone.executionSummary).toBe("Kept summary");
+    expect(keepDone.reviewerTaskId).toBe(keepSubtaskId);
+    expect(keepDone.executorTaskIds).toEqual([keepSubtaskId]);
   },
 );

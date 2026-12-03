@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { AppendOnlyTextBuffer } from "@codexly/frontend-core/append-only-text";
 import { Message, MessageContent } from "./message.js";
 import { MessageResponse } from "./message-response.js";
+import { serializeTableElementToMarkdown } from "./message-table.js";
 import {
   renderWithTooltipProvider,
   resolveStreamdownMermaidVersion,
@@ -407,5 +408,95 @@ info`,
     expect(markup).toContain("cursor-pointer");
     expect(markup).not.toContain("::code-comment");
     expect(markup).not.toContain(">冲突决策不能共享结果。<");
+  });
+
+  it("renders Markdown tables as Antigravity-style cards with action trigger in static and streaming modes", () => {
+    const markdown = [
+      "| ID | Name | Score |",
+      "| :--- | :---: | ---: |",
+      "| 1 | Alice | 95 |",
+      "| 2 | `Bob` | **90** |",
+    ].join("\n");
+
+    for (const mode of ["static", "streaming"] as const) {
+      const markup = renderToStaticMarkup(
+        <Message from="assistant">
+          <MessageContent>
+            <MessageResponse
+              mode={mode}
+              {...(mode === "streaming"
+                ? { textSource: new AppendOnlyTextBuffer(markdown).getSnapshot() }
+                : {})}
+            >
+              {markdown}
+            </MessageResponse>
+          </MessageContent>
+        </Message>,
+      );
+
+      expect(markup).toContain('data-streamdown="table-wrapper"');
+      expect(markup).toContain('data-maximized="false"');
+      expect(markup).toContain('class="markdown-table-card"');
+      expect(markup).toContain('aria-label="表格操作"');
+      expect(markup).toContain('data-streamdown="table"');
+      expect(markup).toContain("Alice");
+      expect(markup).toContain("Bob");
+    }
+  });
+
+  it("serializes rendered DOM tables back to aligned GFM Markdown", () => {
+    // 轻量构造不依赖 jsdom 的最小 DOM 表格节点校验序列化输出
+    const makeTextNode = (value: string) => ({ nodeType: 3, textContent: value });
+    const makeElementNode = (
+      tagName: string,
+      childNodes: unknown[],
+      attrs: Record<string, string> = {},
+    ) => {
+      const node = {
+        nodeType: 1,
+        tagName,
+        childNodes,
+        style: { textAlign: attrs["align"] ?? "" },
+        getAttribute: (name: string) => attrs[name] ?? null,
+        hasAttribute: (name: string) => Object.prototype.hasOwnProperty.call(attrs, name),
+        get textContent(): string {
+          return (childNodes as { textContent?: string }[])
+            .map((child) => child.textContent ?? "")
+            .join("");
+        },
+      };
+      return node;
+    };
+    const makeRow = (cellNodes: unknown[]) => ({
+      children: cellNodes,
+      querySelector: (selector: string) =>
+        cellNodes.find((c) => (c as { tagName: string }).tagName.toLowerCase() === selector) ??
+        null,
+    });
+
+    const headerRow = makeRow([
+      makeElementNode("th", [makeTextNode("Name")], { align: "left" }),
+      makeElementNode("th", [makeTextNode("Expr")], { align: "center" }),
+      makeElementNode("th", [makeTextNode("Link")], { align: "right" }),
+    ]);
+    const bodyRow = makeRow([
+      makeElementNode("td", [makeElementNode("strong", [makeTextNode("Alice")])]),
+      makeElementNode("td", [makeElementNode("code", [makeTextNode("a | b")])]),
+      makeElementNode("td", [
+        makeElementNode("a", [makeTextNode("Spec")], { href: "https://example.com" }),
+      ]),
+    ]);
+    const fakeTable = {
+      querySelector: (selector: string) => (selector === "thead tr" ? headerRow : null),
+      querySelectorAll: () => [headerRow, bodyRow],
+    } as unknown as HTMLTableElement;
+
+    expect(serializeTableElementToMarkdown(fakeTable)).toBe(
+      [
+        "| Name      | Expr     | Link                        |",
+        "| :-------- | :------: | --------------------------: |",
+        "| **Alice** | `a \\| b` | [Spec](https://example.com) |",
+      ].join("\n"),
+    );
   });
 });

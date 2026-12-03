@@ -88,7 +88,7 @@ export function SidebarFooter({
             >
               <Button asChild variant="ghost" contentAlign="start">
                 <a
-                  href="https://github.com/BryanHoo/Codexly/blob/main/docs/usage.md"
+                  href="https://github.com/zhangshuaijie1/Codexly/blob/main/docs/usage.md"
                   target="_blank"
                   rel="noreferrer"
                 >

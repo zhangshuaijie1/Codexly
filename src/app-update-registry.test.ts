@@ -10,30 +10,39 @@ import type { RunNpmOptions } from "./npm-registry.js";
 
 const mirror = "https://registry.npmmirror.com";
 const official = "https://registry.npmjs.org";
+const githubLatestUrl = "https://api.github.com/repos/zhangshuaijie1/Codexly/releases/latest";
+const githubReleaseTagUrl = "https://api.github.com/repos/zhangshuaijie1/Codexly/releases/tags/v1.4.0";
 const installedPackageRoot = "/installed/lib/node_modules/@bryanhu/codexly";
 
 describe("app update registry selection", () => {
   beforeEach(() => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null));
   });
-  it("does not hide a published update behind a faster stale mirror", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation((url, init) => {
-      const isMirror = typeof url === "string" && url.startsWith(mirror);
-      if (init?.method === "HEAD") {
-        return Promise.resolve(new Response(null, { status: isMirror ? 200 : 503 }));
+  it("checks the forked GitHub Releases latest endpoint and parses release body notes", async () => {
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation((url) => {
+      if (url === githubLatestUrl) {
+        return Promise.resolve(Response.json({ tag_name: "v1.4.0" }));
       }
-      return Promise.resolve(Response.json({ latest: isMirror ? "0.40.0" : "0.41.0" }));
+      if (url === githubReleaseTagUrl) {
+        return Promise.resolve(Response.json({ body: "### 新增\n\n- 定制更新说明。" }));
+      }
+      return Promise.resolve(new Response("Not found", { status: 404 }));
     });
     const service = createAppUpdateService({
-      appVersion: "0.40.0",
+      appVersion: "1.3.0",
       codexVersion: "0.163.0",
-      fetchChangelog: () => Promise.resolve(""),
     });
 
     await expect(service.read()).resolves.toMatchObject({
-      latestVersion: "0.41.0",
+      latestVersion: "1.4.0",
+      releaseNotes: "### 新增\n\n- 定制更新说明。",
       status: "available",
+      updateAvailable: true,
     });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch.mock.calls[0]?.[0]).toBe(githubLatestUrl);
+    expect(fetch.mock.calls[0]?.[1]?.headers).toMatchObject({ "user-agent": "Codexly" });
+    expect(fetch.mock.calls[1]?.[0]).toBe(githubReleaseTagUrl);
   });
   it("identifies release notes requests with the same User-Agent", async () => {
     const fetch = vi
@@ -50,87 +59,50 @@ describe("app update registry selection", () => {
     expect(fetch.mock.calls[0]?.[1]?.headers).toMatchObject({ "user-agent": "Codexly" });
   });
 
-  it("keeps an advertised update installable when the mirror wins the next probe", async () => {
-    let preferMirror = false;
-    vi.spyOn(globalThis, "fetch").mockImplementation((url, init) => {
-      const isMirror = typeof url === "string" && url.startsWith(mirror);
-      if (init?.method === "HEAD") {
-        return Promise.resolve(
-          new Response(null, { status: isMirror === preferMirror ? 200 : 503 }),
-        );
+  it("falls back to CHANGELOG.md when GitHub release tag metadata has no body", async () => {
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation((url) => {
+      if (url === githubLatestUrl) {
+        return Promise.resolve(Response.json({ tag_name: "v1.4.0" }));
       }
-      return Promise.resolve(Response.json({ latest: isMirror ? "0.40.0" : "0.41.0" }));
+      if (url === githubReleaseTagUrl) {
+        return Promise.resolve(Response.json({ body: "" }));
+      }
+      if (url === "https://raw.githubusercontent.com/zhangshuaijie1/Codexly/v1.4.0/CHANGELOG.md") {
+        return Promise.resolve(new Response("## [1.4.0]\n\n- Fallback notes."));
+      }
+      return Promise.resolve(new Response("", { status: 404 }));
     });
-    const runNpmInstall = vi.fn((_version: string) => Promise.resolve());
-    const service = createAppUpdateService({
-      appVersion: "0.40.0",
-      codexVersion: "0.163.0",
-      fetchChangelog: () => Promise.resolve(""),
-      runNpmInstall,
-    });
-    await expect(service.read()).resolves.toMatchObject({ status: "available" });
-    // 复现页面检查与点击安装之间镜像探测变快、版本标签却尚未同步的情况。
-    preferMirror = true;
-    await expect(service.install("0.41.0")).resolves.toMatchObject({ status: "restart-required" });
-    expect(runNpmInstall).toHaveBeenCalledOnce();
-    expect(runNpmInstall.mock.calls[0]?.[0]).toBe("0.41.0");
-  });
-
-  it("checks authoritative version metadata without download-speed probes", async () => {
-    const fetch = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(Response.json({ latest: "1.4.0" }));
     const service = createAppUpdateService({
       appVersion: "1.3.0",
       codexVersion: "0.163.0",
-      fetchChangelog: () => Promise.resolve(""),
     });
 
-    await expect(service.read()).resolves.toMatchObject({ latestVersion: "1.4.0" });
-    expect(fetch).toHaveBeenCalledOnce();
-    expect(fetch.mock.calls[0]?.[0]).toBe(`${official}/-/package/%40bryanhu%2Fcodexly/dist-tags`);
+    await expect(service.read()).resolves.toMatchObject({
+      latestVersion: "1.4.0",
+      releaseNotes: "- Fallback notes.",
+      status: "available",
+    });
+    expect(fetch).toHaveBeenCalledTimes(3);
   });
 
-  it.each(["network", "missing", "invalid", "timeout"])(
-    "falls back to the mirror after a %s official registry failure",
+  it.each(["network", "invalid", "error-status"])(
+    "reports check-failed when GitHub release check fails (%s)",
     async (failure) => {
-      let attempted = false;
-      const fetch = vi.spyOn(globalThis, "fetch").mockImplementation((url, init) => {
-        if (init?.method === "HEAD") {
-          return Promise.resolve(
-            new Response(null, {
-              status: typeof url === "string" && url.startsWith(mirror) ? 200 : 503,
-            }),
-          );
-        }
-        if (!attempted) {
-          attempted = true;
-          if (failure === "network" || failure === "timeout")
-            return Promise.reject(new Error(failure));
-          return Promise.resolve(
-            failure === "missing"
-              ? new Response("", { status: 404 })
-              : Response.json({ latest: "bad" }),
-          );
-        }
-        return Promise.resolve(Response.json({ latest: "1.4.0" }));
+      vi.spyOn(globalThis, "fetch").mockImplementation(() => {
+        if (failure === "network") return Promise.reject(new Error("offline"));
+        if (failure === "invalid") return Promise.resolve(Response.json({ tag_name: "bad" }));
+        return Promise.resolve(new Response("server error", { status: 500 }));
       });
       const service = createAppUpdateService({
         appVersion: "1.3.0",
         codexVersion: "0.163.0",
-        fetchChangelog: () => Promise.resolve(""),
       });
 
-      await expect(service.read()).resolves.toMatchObject({ latestVersion: "1.4.0" });
-      expect(
-        fetch.mock.calls.filter(([, init]) => init?.method !== "HEAD").map(([url]) => url),
-      ).toEqual([
-        `${official}/-/package/%40bryanhu%2Fcodexly/dist-tags`,
-        `${mirror}/-/package/%40bryanhu%2Fcodexly/dist-tags`,
-      ]);
-      for (const [, init] of fetch.mock.calls) {
-        expect(init?.headers).toMatchObject({ "user-agent": "Codexly" });
-      }
+      await expect(service.read()).resolves.toMatchObject({
+        latestVersion: null,
+        status: "check-failed",
+        updateAvailable: false,
+      });
     },
   );
 

@@ -4,6 +4,23 @@
 
 ## [Unreleased]
 
+## [0.55.1] - 2026-12-03
+
+### 新增
+
+- 会话 Markdown 表格支持 Antigravity 风格圆角卡片网格展示，右上角菜单可一键「复制为 Markdown」（保留行内代码、加粗、链接与列对齐）及「最大化宽度 / 恢复默认宽度」。
+- 协作任务（复核 / 规划执行）子任务结算后自动调用原生会话删除（支持 Codex / Claude）并清理失效链接引用，保持官方 Codex 会话列表整洁。
+
+### 改进
+
+- 同步上游 `v0.55.1` 原生补丁保留与大图 Diff 首尾相同行跳过优化，降低大文件差异展示开销。
+- 项目 GitHub 链接与软件更新检查切换至 `zhangshuaijie1/Codexly` Releases；「关于」页面隐藏 Codex / Claude 版本号。
+- `tools/pack-portable.mjs` 支持动态版本号打包与便携版启动器更新。
+
+### 修复
+
+- 同步上游 `v0.55.1` 依赖安全修复：`ws` 升级至 `8.23.0`（修复 `CVE-2026-140009` WebSocket 内存耗尽漏洞），`@fastify/static>glob` 升级至 `14.0.6`。
+
 ## [0.54.0] - 2026-11-30
 
 ### 新增
@@ -1119,7 +1136,8 @@
 
 - 提供 Windows、Ubuntu x64 和 macOS Apple Silicon 预览版，尚未提供系统签名。
 
-[Unreleased]: https://github.com/BryanHoo/Codexly/compare/v0.54.0...HEAD
+[Unreleased]: https://github.com/zhangshuaijie1/Codexly/compare/v0.55.1...HEAD
+[0.55.1]: https://github.com/zhangshuaijie1/Codexly/compare/v0.54.0...v0.55.1
 [0.54.0]: https://github.com/BryanHoo/Codexly/compare/v0.53.0...v0.54.0
 [0.54.0-beta.2]: https://github.com/BryanHoo/Codexly/compare/v0.53.0...v0.54.0-beta.2
 [0.54.0-beta.1]: https://github.com/BryanHoo/Codexly/compare/v0.53.0...v0.54.0-beta.1

@@ -49,6 +49,7 @@ import { useTranslation } from "../../../i18n/i18n.js";
 import { MessageMarkdownImageAttachment } from "../../../features/workbench/components/message-image-attachment.js";
 import { CodeComments } from "./code-comments.js";
 import { useMessageFileDownload } from "./message-file-download.js";
+import { MarkdownTable } from "./message-table.js";
 import type { MessageFileReference, MessageFileReferenceOpenMode } from "./message.js";
 import {
   IncrementalMessageResponseProcessor,
@@ -388,14 +389,10 @@ function MarkdownLink({ children, className = "", href, node, ...props }: Markdo
     </InlineCitation>
   );
 }
-
 export type MessageResponseProps = ComponentProps<typeof Streamdown> & {
   resolveImage?: ResolveMessageImage;
   textSource?: TextSnapshot;
-  onOpenFileReference?: (
-    reference: MessageFileReference,
-    mode?: MessageFileReferenceOpenMode,
-  ) => void;
+  onOpenFileReference?: (reference: MessageFileReference, mode?: MessageFileReferenceOpenMode) => void;
   promptFileReferences?: boolean;
 };
 function InteractiveMessageBlock(props: BlockProps) {
@@ -436,6 +433,7 @@ function MessageResponseContent({
       ...components,
       a: MarkdownLink,
       img: components?.img ?? MessageMarkdownImageAttachment,
+      table: components?.table ?? MarkdownTable,
     }),
     [components],
   );

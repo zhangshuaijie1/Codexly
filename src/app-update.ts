@@ -1,10 +1,13 @@
-import { fetchDirect } from "@codexly/core/direct-fetch";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, parse, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { CODEXLY_USER_AGENT } from "@codexly/protocol";
+import {
+  fetchGitHubTaggedChangelog,
+  fetchLatestGitHubReleaseVersion,
+  UnpublishedPackageError,
+} from "./app-update-github.js";
 
 import {
   requiresElevatedNpmInstall,
@@ -15,7 +18,6 @@ import {
 import {
   runNpmWithRegistryFallback,
   selectRegistryOrder,
-  withOfficialRegistryFallback,
   type RunNpmOptions,
   type RegistryOrder,
 } from "./npm-registry.js";
@@ -29,8 +31,6 @@ import type {
 
 const PACKAGE_NAME = "@bryanhu/codexly";
 const INITIAL_APP_VERSION = "0.1.0";
-const CHANGELOG_URL_PREFIX = "https://raw.githubusercontent.com/BryanHoo/Codexly/v";
-const REGISTRY_TIMEOUT_MS = 10_000;
 const MAX_RELEASE_NOTES_BYTES = 32 * 1024;
 const UPDATE_CHECK_CACHE_TTL_MS = 5 * 60_000;
 const SEMANTIC_VERSION_PATTERN =
@@ -80,8 +80,6 @@ export interface SafeGlobalInstallOptions {
   requiresElevation?: (currentPackageRoot: string) => Promise<boolean>;
   runNpm?: (args: readonly string[], options?: RunNpmOptions) => Promise<string>;
 }
-
-class UnpublishedPackageError extends Error {}
 
 function parseSemanticVersion(version: string): ParsedVersion | undefined {
   const match = SEMANTIC_VERSION_PATTERN.exec(version);
@@ -171,42 +169,11 @@ export function isNewerVersion(candidate: string, current: string): boolean {
 }
 
 async function fetchLatestPackageVersion(): Promise<string> {
-  return withOfficialRegistryFallback(fetchPackageVersionFromRegistry);
-}
-
-async function fetchPackageVersionFromRegistry(registry: string): Promise<string> {
-  const response = await fetchDirect(
-    `${registry}/-/package/${encodeURIComponent(PACKAGE_NAME)}/dist-tags`,
-    {
-      headers: { accept: "application/json", "user-agent": CODEXLY_USER_AGENT },
-      signal: AbortSignal.timeout(REGISTRY_TIMEOUT_MS),
-    },
-  );
-  // npm 对尚未发布的 scoped package 可能返回 401 或 404。
-  if (response.status === 401 || response.status === 404) {
-    throw new UnpublishedPackageError("Package has not been published");
-  }
-  if (!response.ok) throw new Error(`Registry returned ${String(response.status)}`);
-  const payload: unknown = await response.json();
-  if (
-    typeof payload !== "object" ||
-    payload === null ||
-    !("latest" in payload) ||
-    typeof payload.latest !== "string" ||
-    parseSemanticVersion(payload.latest) === undefined
-  ) {
-    throw new Error("Registry returned an invalid latest version");
-  }
-  return payload.latest;
+  return fetchLatestGitHubReleaseVersion((version) => parseSemanticVersion(version) !== undefined);
 }
 
 async function fetchTaggedChangelog(version: string): Promise<string> {
-  const response = await fetchDirect(`${CHANGELOG_URL_PREFIX}${version}/CHANGELOG.md`, {
-    headers: { accept: "text/markdown", "user-agent": CODEXLY_USER_AGENT },
-    signal: AbortSignal.timeout(REGISTRY_TIMEOUT_MS),
-  });
-  if (!response.ok) throw new Error(`GitHub returned ${String(response.status)}`);
-  return response.text();
+  return fetchGitHubTaggedChangelog(version);
 }
 
 async function findCurrentPackageRoot(): Promise<string> {

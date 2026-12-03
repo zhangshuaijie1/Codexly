@@ -2,9 +2,9 @@
   <img src="./apps/web/public/brand/codexly-mark.svg" alt="Codexly" width="88" />
 </p>
 
-<h1 align="center">Codexly (v0.54.0 Custom Edition)</h1>
+<h1 align="center">Codexly (v0.55.1 Custom Edition)</h1>
 
-<p align="center">A local AI coding Web workspace and Windows portable build based on <a href="https://github.com/BryanHoo/Codexly">BryanHoo/Codexly v0.54.0</a> (ACP v1).</p>
+<p align="center">A local AI coding Web workspace and Windows portable build based on <a href="https://github.com/BryanHoo/Codexly">BryanHoo/Codexly v0.54.0</a> (with <code>v0.55.1</code> diff &amp; security fixes).</p>
 
 <p align="center">
   <a href="https://github.com/zhangshuaijie1/Codexly/releases">Releases</a> ·
@@ -22,16 +22,17 @@ Built on top of upstream `v0.54.0`'s **ACP v1 unified runtime**, this fork prese
 
 ## Custom Enhancements
 
-Beyond upstream `v0.54.0`, `v0.54.0-custom` adds and hardens the following capabilities:
+Beyond upstream `v0.54.0` (plus `v0.55.1` native patch, large-diff optimization, and WebSocket/static dependency security fixes), `v0.55.1` includes:
 
 | Feature                                | Description                                                                                                                                                                                                                                                                                                                              | Key Files                                                                                                                                                                                                        |
 | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Orchestrator + Sub-agent Execution** | Toggle Orchestrator / Review collaboration directly from the composer with independent engine, model, and reasoning selection, auto-execute/verify options, a Stop control, an idle watchdog, and anti-full-disk-scan prompt guards                                                                                                      | [`composer-collaboration-controls.tsx`](./apps/web/src/features/workbench/components/composer-collaboration-controls.tsx) · [`task-collaboration-runner.ts`](./packages/server/src/task-collaboration-runner.ts) |
+| **Orchestrator + Sub-agent Execution** | Toggle Orchestrator / Review collaboration directly from the composer with independent engine, model, and reasoning selection, auto-execute/verify options, a Stop control, an idle watchdog, anti-full-disk-scan prompt guards, and automatic native session cleanup after subtask completion                                             | [`composer-collaboration-controls.tsx`](./apps/web/src/features/workbench/components/composer-collaboration-controls.tsx) · [`task-collaboration-service.ts`](./packages/server/src/task-collaboration-service.ts) |
+| **Antigravity-Style Chat Tables**      | Renders Markdown tables as rounded grid cards with a top-right menu for **Copy as Markdown** (preserving inline code, links, and alignments) and **Maximize Width / Restore Width**                                                                                                                                                       | [`message-table.tsx`](./apps/web/src/shared/components/agent/message-table.tsx) · [`globals.css`](./apps/web/src/shared/styles/globals.css)                                                                      |
 | **Web Chat Push + `@` Mentions**       | Companion Chrome / Edge extension to push **ChatGPT / Gemini / DeepSeek** conversations into Codexly and reference them via `@` in the composer                                                                                                                                                                                          | [`extension/`](./extension) · [`external-chat-routes.ts`](./packages/server/src/routes/external-chat-routes.ts)                                                                                                  |
 | **Integrated Extension Center**        | Restored lazy-loaded Extension Center in the sidebar (keeping initial Web bundle budgets intact) to manage Skills, official plugins, and MCP across **Codex / Claude / Antigravity**                                                                                                                                                     | [`skills-market/`](./apps/web/src/features/skills-market) · [`extension-center.tsx`](./packages/ui/src/core/extension-center.tsx)                                                                                |
 | **Project Todo Checklist**             | Manage per-project todo items and attachments in the inspector and bring them directly into tasks                                                                                                                                                                                                                                        | [`workbench-inspector.tsx`](./apps/web/src/features/workbench/components/workbench-inspector.tsx)                                                                                                                |
 | **Node 24 Windows Portable Packager**  | Packages a self-contained portable directory and `.zip` with embedded Node 24 + npm, start/silent/stop launchers, and `extension/`; runtime data stays isolated under `data/.codexly` and is preserved across rebuilds                                                                                                                   | [`tools/pack-portable.mjs`](./tools/pack-portable.mjs)                                                                                                                                                           |
-| **Multi-Engine & Windows Hardening**   | Auto-migrates legacy `v0.53` `antigravity` tasks, filters unloadable Antigravity desktop URI sessions, fixes portable Node/npm discovery for local ACP adapters, fixes empty Codex model cache fallback & detached `client.previewAcpConfig` binding, and prevents redundant Claude `providers/set` overrides from injecting `acp-proxy` | [`provider-acp`](./packages/provider-acp/src) · [`local-catalog-worker.js`](./packages/server/src/local-catalog-worker.js)                                                                                       |
+| **Multi-Engine & Security Hardening**  | Migrates legacy `v0.53` records, filters unloadable desktop URI sessions, fixes portable config & gateway issues, applies `ws@8.23.0` / `glob@14.0.6` security fixes, and checks updates against this fork's GitHub Releases                                                                                                             | [`provider-acp`](./packages/provider-acp/src) · [`src/app-update-github.ts`](./src/app-update-github.ts)                                                                                                         |
 
 ## Core Capabilities (from v0.54.0 ACP v1)
 
@@ -68,11 +69,11 @@ After `pnpm run build`, run:
 node tools/pack-portable.mjs
 ```
 
-This creates `Codexly-v0.54.0-Portable` and `Codexly-v0.54.0-Portable.zip` in the parent directory (supports `--out <dir>` and `--no-zip`), preserving any existing `data/` folder:
+This creates `Codexly-v0.55.1-Portable` and `Codexly-v0.55.1-Portable.zip` in the parent directory (supports `--out <dir>` and `--no-zip`), preserving any existing `data/` folder:
 
-- `启动 Codexly v0.54.bat`: start Web server on port `3220` and open browser;
-- `后台启动 Codexly v0.54 (无黑框).vbs`: silent background launch;
-- `停止 Codexly v0.54.bat`: stop the portable server process.
+- `启动 Codexly v0.55.1.bat`: start Web server on port `3220` and open browser;
+- `后台启动 Codexly v0.55.1 (无黑框).vbs`: silent background launch;
+- `停止 Codexly v0.55.1.bat`: stop the portable server process.
 
 > **Security note**: Do not upload a portable archive that already contains a live `data/.codexly` folder to a public repository or file share.
 

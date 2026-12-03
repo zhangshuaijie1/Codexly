@@ -2,9 +2,9 @@
   <img src="./apps/web/public/brand/codexly-mark.svg" alt="Codexly" width="88" />
 </p>
 
-<h1 align="center">Codexly（v0.54.0 定制增强版）</h1>
+<h1 align="center">Codexly（v0.55.1 定制增强版）</h1>
 
-<p align="center">基于 <a href="https://github.com/BryanHoo/Codexly">BryanHoo/Codexly v0.54.0</a>（ACP v1 架构）的本地 AI 编程 Web 工作台与 Windows 便携增强版。</p>
+<p align="center">基于 <a href="https://github.com/BryanHoo/Codexly">BryanHoo/Codexly v0.54.0</a>（融合 <code>v0.55.1</code> 核心补丁与安全修复）的本地 AI 编程 Web 工作台与 Windows 便携增强版。</p>
 
 <p align="center">
   <a href="https://github.com/zhangshuaijie1/Codexly/releases">查看 Releases</a> ·
@@ -22,16 +22,17 @@ Codexly 将多引擎 AI 对话、编程任务、项目文件、代码变更与 G
 
 ## 定制增强功能
 
-在原版 Codexly `v0.54.0` 基础能力之外，本版本（`v0.54.0-custom`）重点新增与保留以下能力：
+在原版 Codexly `v0.54.0`（及 `v0.55.1` 原生 Patch / 大图 Diff / WS 内存安全补丁）之外，本版本（`v0.55.1`）重点新增与保留以下能力：
 
 | 模块                            | 说明                                                                                                                                                                                                      | 主要位置                                                                                                                                                                                                         |
 | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **主模型规划 + 子模型执行**     | 支持在输入框一键开启「规划执行 / 协作复核」，独立选择子模型引擎、模型与思考深度；支持自动执行、验证、手动**停止**、超时看门狗止损与防全盘扫描约束                                                         | [`composer-collaboration-controls.tsx`](./apps/web/src/features/workbench/components/composer-collaboration-controls.tsx) · [`task-collaboration-runner.ts`](./packages/server/src/task-collaboration-runner.ts) |
+| **主模型规划 + 子模型执行**     | 支持在输入框一键开启「规划执行 / 协作复核」，独立选择子模型引擎、模型与思考深度；支持自动执行、验证、手动**停止**、超时看门狗止损、防全盘扫描约束，以及**子任务完成后自动清理原生 Codex/Claude 会话**     | [`composer-collaboration-controls.tsx`](./apps/web/src/features/workbench/components/composer-collaboration-controls.tsx) · [`task-collaboration-service.ts`](./packages/server/src/task-collaboration-service.ts) |
+| **Antigravity 风格对话表格**    | 对话 Markdown 表格渲染为圆角网格卡片，右上角菜单支持一键**「复制为 Markdown」**（保留行内代码、链接与列对齐）及**「最大化宽度 / 恢复默认宽度」**                                                         | [`message-table.tsx`](./apps/web/src/shared/components/agent/message-table.tsx) · [`globals.css`](./apps/web/src/shared/styles/globals.css)                                                                      |
 | **网页对话推送 + `@` 引用**     | 配套 Chrome / Edge 浏览器扩展，可将 **ChatGPT / Gemini / DeepSeek** 网页对话一键推送进 Codexly，并在输入框通过 `@` 检索引用上下文                                                                         | [`extension/`](./extension) · [`external-chat-routes.ts`](./packages/server/src/routes/external-chat-routes.ts)                                                                                                  |
 | **一体化扩展中心**              | 保留并适配的左侧栏「扩展中心」（按路由懒加载，守住首屏体积），统一管理 **Codex / Claude / Antigravity** 的 Skills 市场、已安装技能、官方插件与 MCP                                                        | [`skills-market/`](./apps/web/src/features/skills-market) · [`extension-center.tsx`](./packages/ui/src/core/extension-center.tsx)                                                                                |
 | **项目待办清单（Todo）**        | 支持按项目维护待办条目与附件，可在工作台直接查看、筛选并带入对话执行                                                                                                                                      | [`workbench-inspector.tsx`](./apps/web/src/features/workbench/components/workbench-inspector.tsx)                                                                                                                |
 | **Node 24 Windows 便携打包**    | 一键打包绿色目录与 `.zip`：内嵌完整 Node 24 + npm、前台/无黑框/停止脚本与 `extension/`；数据完全隔离至 `data/.codexly`，二次更新不覆盖用户数据                                                            | [`tools/pack-portable.mjs`](./tools/pack-portable.mjs)                                                                                                                                                           |
-| **多引擎与 Windows 兼容性加固** | 自动迁移 `v0.53` 旧版 `antigravity` 记录；过滤无法由 CLI 加载的 Antigravity 桌面端 URI 壳会话；修复便携 Node 下 ACP Agent 配置读取、Codex 模型列表空缓存卡死、Claude 原生网关误覆盖（`ECONNRESET`）等问题 | [`provider-acp`](./packages/provider-acp/src) · [`local-catalog-worker.js`](./packages/server/src/local-catalog-worker.js)                                                                                       |
+| **多引擎与安全兼容加固**        | 自动迁移 `v0.53` 旧版记录、过滤无法加载的桌面端 URI 会话、修复便携版配置与网关问题；合入 `ws@8.23.0` / `glob@14.0.6` 安全修复，并将更新检查指向本仓库 Releases                                            | [`provider-acp`](./packages/provider-acp/src) · [`src/app-update-github.ts`](./src/app-update-github.ts)                                                                                                         |
 
 ## 基础核心能力（基于 v0.54.0 ACP v1）
 
@@ -76,11 +77,11 @@ node ./dist/cli.js start --port 3220 --lan
 node tools/pack-portable.mjs
 ```
 
-默认会在同级目录生成 `Codexly-v0.54.0-Portable` 与 `Codexly-v0.54.0-Portable.zip`（可通过 `--out <路径>` 指定输出目录，或传 `--no-zip` 跳过压缩）：
+默认会在同级目录生成 `Codexly-v0.55.1-Portable` 与 `Codexly-v0.55.1-Portable.zip`（可通过 `--out <路径>` 指定输出目录，或传 `--no-zip` 跳过压缩）：
 
-- 双击 **`启动 Codexly v0.54.bat`**：前台启动 Web 服务并打开 `http://127.0.0.1:3220`；
-- 双击 **`后台启动 Codexly v0.54 (无黑框).vbs`**：静默后台运行；
-- 双击 **`停止 Codexly v0.54.bat`**：仅停止当前便携目录下的服务进程；
+- 双击 **`启动 Codexly v0.55.1.bat`**：前台启动 Web 服务并打开 `http://127.0.0.1:3220`；
+- 双击 **`后台启动 Codexly v0.55.1 (无黑框).vbs`**：静默后台运行；
+- 双击 **`停止 Codexly v0.55.1.bat`**：仅停止当前便携目录下的服务进程；
 - 所有对话记录与 ACP 缓存隔离保存在便携目录内的 **`data/.codexly`**，重新运行打包脚本升级程序时会自动保留现有 `data/`。
 
 > **安全提示**：便携目录生成后若已运行过并包含 `data/`，切勿将整包直接上传至公开仓库或网盘分享，避免泄露本地对话与凭据。

@@ -371,6 +371,9 @@ export function createLocalCatalogOperations(db) {
         .all(id);
       const removed = Boolean(db.prepare("DELETE FROM managed_tasks WHERE id=?").run(id).changes);
       if (removed) {
+        db.prepare(
+          "DELETE FROM task_collaboration_subtasks WHERE task_id=? OR parent_task_id=?",
+        ).run(id, id);
         for (const table of ["task_settings", "task_queue", "async_questions"])
           db.prepare(`DELETE FROM ${table} WHERE task_id=? AND project_id=?`).run(
             id,

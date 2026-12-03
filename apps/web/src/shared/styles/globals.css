@@ -428,6 +428,120 @@ a {
   line-height: var(--ui-line-height-relaxed) !important;
 }
 
+/* 对话表格对齐 Antigravity 卡片风格：单层圆角外框、浅灰表头、细分割网格与右上角悬浮操作菜单。 */
+.markdown-table-wrapper {
+  margin-block: calc(var(--ui-space-unit) * 3);
+}
+
+.markdown-table-card {
+  position: relative;
+  width: 100%;
+  margin-left: 0;
+  overflow: hidden;
+  border: 1px solid var(--ui-color-separator-strong);
+  border-radius: 0.625rem;
+  background: var(--ui-color-raised);
+  transition:
+    width var(--ui-motion-normal) var(--ui-ease-standard),
+    margin-left var(--ui-motion-normal) var(--ui-ease-standard);
+}
+
+.markdown-table-actions {
+  position: absolute;
+  z-index: 2;
+  top: 0.4375rem;
+  right: 0.5rem;
+  display: flex;
+  align-items: center;
+}
+
+.markdown-table-action-button {
+  display: inline-flex;
+  width: 1.75rem;
+  height: 1.75rem;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--ui-color-separator-strong);
+  border-radius: var(--ui-radius-pill);
+  background: color-mix(in oklab, var(--ui-color-floating-surface, var(--ui-color-raised)) 92%, transparent);
+  color: var(--ui-color-text-muted);
+  box-shadow: var(--ui-shadow-control);
+  backdrop-filter: blur(8px);
+  cursor: pointer;
+  opacity: 0.82;
+  transition:
+    opacity var(--ui-motion-fast) var(--ui-ease-standard),
+    background-color var(--ui-motion-fast) var(--ui-ease-standard),
+    color var(--ui-motion-fast) var(--ui-ease-standard),
+    border-color var(--ui-motion-fast) var(--ui-ease-standard);
+}
+
+.markdown-table-wrapper:hover .markdown-table-action-button,
+.markdown-table-action-button[data-state="open"],
+.markdown-table-action-button[data-copied="true"],
+.markdown-table-action-button:focus-visible {
+  opacity: 1;
+}
+
+.markdown-table-action-button:hover,
+.markdown-table-action-button[data-state="open"] {
+  background: var(--ui-color-control-hover);
+  color: var(--ui-color-text);
+}
+
+.markdown-table-scroll {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+[data-streamdown="table"] {
+  width: 100%;
+  border-collapse: collapse;
+  border-spacing: 0;
+  margin: 0 !important;
+  font-size: var(--ui-font-size-body-small);
+  line-height: 1.55;
+  color: var(--ui-color-text);
+}
+
+.markdown-table-wrapper[data-maximized="true"] [data-streamdown="table"] {
+  min-width: max-content;
+}
+
+[data-streamdown="table"] :where(th, td) {
+  padding: 0.625rem 0.9rem !important;
+  line-height: 1.55 !important;
+  vertical-align: top;
+}
+
+[data-streamdown="table"] :where(th, td) + :where(th, td) {
+  border-inline-start: 1px solid var(--ui-color-separator);
+}
+
+[data-streamdown="table"] thead tr {
+  background: color-mix(in oklab, var(--ui-color-text) 4.5%, var(--ui-color-raised));
+}
+
+[data-streamdown="table"] thead th {
+  font-weight: var(--ui-font-weight-semibold);
+  color: var(--ui-color-text);
+  border-bottom: 1px solid var(--ui-color-separator);
+  white-space: nowrap;
+}
+
+[data-streamdown="table"] thead tr > th:last-child {
+  padding-inline-end: 2.75rem !important;
+}
+
+[data-streamdown="table"] tbody tr + tr td {
+  border-top: 1px solid var(--ui-color-separator);
+}
+
+[data-streamdown="table"] tbody tr:hover td {
+  background: color-mix(in oklab, var(--ui-color-text) 2%, transparent);
+}
+
 .file-diff-renderer {
   width: 100%;
   min-width: 0;
